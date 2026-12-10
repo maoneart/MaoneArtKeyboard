@@ -541,7 +541,9 @@ class IosInputMethodService : InputMethodService() {
             adjustLayoutForOrientation(newConfig.orientation)
             updateFullscreenMode()
             renderCurrentLayout()
-            updateSuggestions()
+            if (!isTerminalOrRawInput()) {
+                updateSuggestions()
+            }
         } catch (t: Throwable) {
             Log.e("IosInputMethodService", "Error in onConfigurationChanged", t)
         }
@@ -671,7 +673,7 @@ class IosInputMethodService : InputMethodService() {
 
             // Re-verify after Android binds the target field / cursor position
             keyboardContainer?.postDelayed({
-                if (!isCapsLock) {
+                if (!isCapsLock && !isTerminalOrRawInput()) {
                     updateAutoCapitalization()
                 }
             }, 60L)
@@ -746,6 +748,7 @@ class IosInputMethodService : InputMethodService() {
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (isTerminalOrRawInput()) return
         val isSingleForwardStep = (newSelStart == newSelEnd && (newSelStart - oldSelStart) == 1 && composingWord.isNotEmpty())
         // Reset composingWord only when cursor jumps, selects range, or resets to 0
         if ((newSelStart == 0 && newSelEnd == 0) || newSelStart != newSelEnd || Math.abs(newSelStart - oldSelStart) > 1) {
@@ -1806,6 +1809,7 @@ class IosInputMethodService : InputMethodService() {
 
     // --- Auto-Capitalization Engine (Awal Kalimat & Setelah Tanda Titik) ---
     private fun shouldAutoCapitalize(): Boolean {
+        if (isTerminalOrRawInput()) return false
         if (!prefs.isAutoCapitalizationEnabled) return false
         if (isCapsLock) return false
 
