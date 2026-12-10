@@ -449,8 +449,25 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#8E8E93")
         }
 
-        // Row 1
-        val r1Layout = createRow(row1, isShifted, keyBg, textColor, onKeyAction)
+        if (isLandscape) {
+            populateSplitLandscapeQwerty(
+                root = root,
+                isShifted = isShifted,
+                isDark = isDark,
+                themeMode = themeMode,
+                activeLanguage = activeLanguage,
+                isDictationEnabled = isDictationEnabled,
+                keyBg = keyBg,
+                specialKeyBg = specialKeyBg,
+                textColor = textColor,
+                specialTextColor = specialTextColor,
+                secondaryTextColor = secondaryTextColor,
+                onKeyAction = onKeyAction,
+                onCursorMove = onCursorMove
+            )
+        } else {
+            // Row 1
+            val r1Layout = createRow(row1, isShifted, keyBg, textColor, onKeyAction)
         r1Layout.isMotionEventSplittingEnabled = true
         root.addView(r1Layout)
 
@@ -650,6 +667,7 @@ class KeyboardLayout(private val context: Context) {
         returnButtonRef = btnReturn
         r4Layout.addView(btnReturn)
         root.addView(r4Layout)
+        }
 
         val container = com.maoneart.ioskeyboard.keyboard.swipe.QuickPathContainerLayout(
             context = context,
@@ -681,6 +699,238 @@ class KeyboardLayout(private val context: Context) {
         root.post { rebuildHitBoxCache() }
 
         return container
+    }
+
+    private fun populateSplitLandscapeQwerty(
+        root: LinearLayout,
+        isShifted: Boolean,
+        isDark: Boolean,
+        themeMode: String,
+        activeLanguage: String,
+        isDictationEnabled: Boolean,
+        keyBg: Int,
+        specialKeyBg: Int,
+        textColor: Int,
+        specialTextColor: Int,
+        secondaryTextColor: Int,
+        onKeyAction: (String) -> Unit,
+        onCursorMove: (Int, Int, Boolean) -> Unit
+    ) {
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+        val splitGapWeight = 1.35f
+
+        fun newSplitRow(): LinearLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isMotionEventSplittingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1.0f
+            ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        }
+
+        fun addSplitGap(row: LinearLayout, weight: Float = splitGapWeight) {
+            row.addView(android.widget.Space(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+            })
+        }
+
+        // Row 1: q w e r t | [gap] | y u i o p
+        val r1 = newSplitRow()
+        for (ch in listOf("q", "w", "e", "r", "t")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r1.addView(btn)
+        }
+        addSplitGap(r1)
+        for (ch in listOf("y", "u", "i", "o", "p")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r1.addView(btn)
+        }
+        root.addView(r1)
+
+        // Row 2: [indent] a s d f g | [gap] | h j k l [indent]
+        val r2 = newSplitRow()
+        addSplitGap(r2, 0.4f)
+        for (ch in listOf("a", "s", "d", "f", "g")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r2.addView(btn)
+        }
+        addSplitGap(r2)
+        for (ch in listOf("h", "j", "k", "l")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r2.addView(btn)
+        }
+        addSplitGap(r2, 0.55f)
+        root.addView(r2)
+
+        // Row 3: Shift z x c v | [gap] | b n m Backspace
+        val r3 = newSplitRow()
+        val btnShift = ImageButton(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.35f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, specialKeyBg)
+            setImageResource(R.drawable.ic_shift)
+            val shiftActiveColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
+            setColorFilter(if (isShifted) shiftActiveColor else specialTextColor)
+            isClickable = true
+            isFocusable = false
+            setupInstantTouch(this) { onKeyAction("ACTION_SHIFT") }
+        }
+        shiftButtonRef = btnShift
+        r3.addView(btnShift)
+
+        for (ch in listOf("z", "x", "c", "v")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r3.addView(btn)
+        }
+        addSplitGap(r3)
+        for (ch in listOf("b", "n", "m")) {
+            val label = if (isShifted) ch.uppercase() else ch
+            val btn = createKeyButton(label, 1.0f, keyBg, textColor, onKeyAction, baseChar = ch)
+            letterKeyViews.add(Pair(btn, ch))
+            r3.addView(btn)
+        }
+        val btnBackspace = ImageButton(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.45f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, specialKeyBg)
+            setImageResource(R.drawable.ic_backspace)
+            setColorFilter(specialTextColor)
+            isClickable = true
+            isFocusable = false
+            setupRapidBackspaceTouch(this) { onKeyAction("ACTION_BACKSPACE") }
+        }
+        r3.addView(btnBackspace)
+        root.addView(r3)
+
+        // Row 4: 123 Emoji , Space-L | [gap] | Space-R . [Mic] Return
+        val r4 = newSplitRow()
+        val btn123 = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, specialKeyBg)
+            text = "123"
+            setTextColor(specialTextColor)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setupInstantTouch(this) { onKeyAction("ACTION_SYMBOLS") }
+        }
+        r4.addView(btn123)
+
+        val btnEmoji = ImageButton(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            if (isOnePiece) {
+                setPadding(0, 0, 0, 0)
+                background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
+                setImageDrawable(null)
+            } else {
+                background = ContextCompat.getDrawable(context, specialKeyBg)
+                setImageResource(R.drawable.ic_emoji_smile)
+                setColorFilter(textColor)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            }
+            isClickable = true
+            isFocusable = false
+            setupInstantTouch(this) { onKeyAction("ACTION_EMOJI") }
+        }
+        r4.addView(btnEmoji)
+
+        val btnComma = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.8f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, keyBg)
+            text = ","
+            setTextColor(textColor)
+            textSize = 17f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setupLetterKeyTouch(this) { onKeyAction(",") }
+        }
+        r4.addView(btnComma)
+
+        val langLabel = if (isOnePiece) "" else (if (activeLanguage == "en") "space" else "spasi")
+        val spaceKeyBg = if (isOnePiece) R.drawable.key_bg_onepiece_space else keyBg
+        fun createSplitSpace(): TextView = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2.35f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, spaceKeyBg)
+            text = langLabel
+            setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
+            textSize = 14f
+            if (isOnePiece) {
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.12f
+                setShadowLayer(dp(2).toFloat(), 0f, dp(1.5f).toFloat(), Color.parseColor("#CC100602"))
+            }
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setupSpacebarTrackpadTouch(this, langLabel, isDark, themeMode, { onKeyAction(" ") }, onCursorMove)
+        }
+        r4.addView(createSplitSpace())
+
+        addSplitGap(r4)
+
+        r4.addView(createSplitSpace())
+
+        val btnPeriod = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.8f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = ContextCompat.getDrawable(context, keyBg)
+            text = "."
+            setTextColor(textColor)
+            textSize = 17f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setupLetterKeyTouch(this) { onKeyAction(".") }
+        }
+        r4.addView(btnPeriod)
+
+        if (isDictationEnabled) {
+            val btnMic = ImageButton(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.85f)
+                    .apply { setMargins(dp(2), 0, dp(2), 0) }
+                background = ContextCompat.getDrawable(context, specialKeyBg)
+                setImageResource(R.drawable.ic_mic_ios)
+                setColorFilter(specialTextColor)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                isClickable = true
+                isFocusable = false
+                setupDictationKeyTouch(this) { onKeyAction("ACTION_DICTATION") }
+            }
+            micButtonRef = btnMic
+            r4.addView(btnMic)
+        } else {
+            micButtonRef = null
+        }
+
+        val btnReturn = ReturnButtonLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.55f)
+                .apply { setMargins(dp(2), 0, dp(2), 0) }
+            showText("return", 14.5f, if (isOnePiece) Color.parseColor("#FFE082") else textColor, specialKeyBg)
+            isClickable = true
+            isFocusable = false
+            setupInstantTouch(this) { onKeyAction("ACTION_RETURN") }
+        }
+        returnButtonRef = btnReturn
+        r4.addView(btnReturn)
+        root.addView(r4)
     }
 
     private fun findBestHitBox(rawX: Float, rawY: Float): KeyHitBox? {
@@ -2642,7 +2892,7 @@ class KeyboardLayout(private val context: Context) {
                 }
             }
 
-            textSize = if (isLandscape) 16.5f else 22f
+            textSize = if (isLandscape) 19f else 22f
             includeFontPadding = false
             minHeight = 0
             gravity = Gravity.CENTER

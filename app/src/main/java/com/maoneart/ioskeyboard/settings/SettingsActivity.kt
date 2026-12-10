@@ -24,11 +24,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.maoneart.ioskeyboard.R
+import com.maoneart.ioskeyboard.audio.AudioHapticManager
 import com.maoneart.ioskeyboard.preferences.KeyboardPreferences
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: KeyboardPreferences
+    private lateinit var audioPreview: AudioHapticManager
 
     private lateinit var cardEnableIme: LinearLayout
     private lateinit var ivEnableStatus: ImageView
@@ -43,6 +45,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvSelectBadge: TextView
 
     private lateinit var tvCurrentTheme: TextView
+    private lateinit var tvSoundProfile: TextView
     private lateinit var tvSoundVolume: TextView
     private lateinit var seekBarSoundVolume: SeekBar
     private lateinit var tvHapticStrength: TextView
@@ -56,9 +59,17 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
 
         prefs = KeyboardPreferences(this)
+        audioPreview = AudioHapticManager(this, prefs)
 
         initViews()
         bindData()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (::audioPreview.isInitialized) {
+            audioPreview.destroy()
+        }
     }
 
     override fun onResume() {
@@ -84,6 +95,8 @@ class SettingsActivity : AppCompatActivity() {
         val switchKeyPopup = findViewById<SwitchMaterial>(R.id.switchKeyPopup)
 
         val switchSound = findViewById<SwitchMaterial>(R.id.switchSound)
+        val rowSoundProfile = findViewById<LinearLayout>(R.id.rowSoundProfile)
+        tvSoundProfile = findViewById(R.id.tvSoundProfile)
         tvSoundVolume = findViewById(R.id.tvSoundVolume)
         seekBarSoundVolume = findViewById(R.id.seekBarSoundVolume)
 
@@ -128,6 +141,10 @@ class SettingsActivity : AppCompatActivity() {
             prefs.isSoundEnabled = isChecked
         }
 
+        rowSoundProfile.setOnClickListener {
+            showSoundProfileDialog()
+        }
+
         seekBarSoundVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -138,8 +155,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 try {
-                    val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    am?.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, prefs.soundVolume)
+                    audioPreview.previewSoundProfile(prefs.soundProfile)
                 } catch (_: Throwable) {}
             }
         })
@@ -243,6 +259,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun bindData() {
         updateThemeLabel()
+        updateSoundProfileLabel()
         updateSoundVolumeLabel()
         updateHapticStrengthLabel()
         updateLanguageLabel()
@@ -334,6 +351,42 @@ class SettingsActivity : AppCompatActivity() {
             "onepiece" -> "One Piece (Bajak Laut) 🏴‍☠️"
             else -> "Otomatis"
         }
+    }
+
+    private fun updateSoundProfileLabel() {
+        tvSoundProfile.text = when (prefs.soundProfile) {
+            "samsung" -> "Samsung One UI"
+            "system" -> "Suara Sistem HP"
+            "mechanical" -> "Mechanical Click"
+            "soft" -> "Soft Thock"
+            else -> "iOS Tock"
+        }
+    }
+
+    private fun showSoundProfileDialog() {
+        if (isFinishing || isDestroyed) return
+        val profiles = arrayOf("ios", "samsung", "system", "mechanical", "soft")
+        val options = arrayOf(
+            "iOS Tock (Default Apple)",
+            "Samsung One UI (Crisp Pop)",
+            "Suara Sistem HP (Bawaan Android/Samsung)",
+            "Mechanical Click (Tactile Switch)",
+            "Soft Thock (Lembut & Halus)"
+        )
+        val currentSelection = profiles.indexOf(prefs.soundProfile).let { if (it >= 0) it else 0 }
+
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Pilih Gaya Suara Ketikan")
+                .setSingleChoiceItems(options, currentSelection) { _, which ->
+                    val chosen = profiles[which]
+                    prefs.soundProfile = chosen
+                    updateSoundProfileLabel()
+                    audioPreview.previewSoundProfile(chosen)
+                }
+                .setPositiveButton("Selesai", null)
+                .show()
+        } catch (_: Throwable) {}
     }
 
     private fun updateSoundVolumeLabel() {

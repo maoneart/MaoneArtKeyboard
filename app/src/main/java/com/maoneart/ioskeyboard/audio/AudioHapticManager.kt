@@ -30,6 +30,18 @@ class AudioHapticManager(private val context: Context, private val prefs: Keyboa
     private var soundDeleteId: Int = 0
     private var soundReturnId: Int = 0
 
+    private var soundSamsungStdId: Int = 0
+    private var soundSamsungSpaceId: Int = 0
+    private var soundSamsungDelId: Int = 0
+
+    private var soundMechStdId: Int = 0
+    private var soundMechSpaceId: Int = 0
+    private var soundMechDelId: Int = 0
+
+    private var soundSoftStdId: Int = 0
+    private var soundSoftSpaceId: Int = 0
+    private var soundSoftDelId: Int = 0
+
     init {
         initSoundPool()
     }
@@ -52,6 +64,18 @@ class AudioHapticManager(private val context: Context, private val prefs: Keyboa
                 soundSpacebarId = sp.load(context, R.raw.keypress_spacebar, 1)
                 soundDeleteId = sp.load(context, R.raw.keypress_delete, 1)
                 soundReturnId = sp.load(context, R.raw.keypress_return, 1)
+
+                soundSamsungStdId = sp.load(context, R.raw.keypress_samsung_std, 1)
+                soundSamsungSpaceId = sp.load(context, R.raw.keypress_samsung_space, 1)
+                soundSamsungDelId = sp.load(context, R.raw.keypress_samsung_del, 1)
+
+                soundMechStdId = sp.load(context, R.raw.keypress_mech_std, 1)
+                soundMechSpaceId = sp.load(context, R.raw.keypress_mech_space, 1)
+                soundMechDelId = sp.load(context, R.raw.keypress_mech_del, 1)
+
+                soundSoftStdId = sp.load(context, R.raw.keypress_soft_std, 1)
+                soundSoftSpaceId = sp.load(context, R.raw.keypress_soft_space, 1)
+                soundSoftDelId = sp.load(context, R.raw.keypress_soft_del, 1)
             }
         } catch (_: Throwable) {}
     }
@@ -78,6 +102,20 @@ class AudioHapticManager(private val context: Context, private val prefs: Keyboa
 
     fun playClickSound(view: View? = null, effectType: Int = AudioManager.FX_KEYPRESS_STANDARD) {
         if (!prefs.isSoundEnabled) return
+        playSoundWithProfile(prefs.soundProfile, view, effectType)
+    }
+
+    fun previewSoundProfile(profile: String, view: View? = null) {
+        playSoundWithProfile(profile, view, AudioManager.FX_KEYPRESS_STANDARD, ignoreMuteToggle = true)
+    }
+
+    private fun playSoundWithProfile(
+        profile: String,
+        view: View? = null,
+        effectType: Int = AudioManager.FX_KEYPRESS_STANDARD,
+        ignoreMuteToggle: Boolean = false
+    ) {
+        if (!ignoreMuteToggle && !prefs.isSoundEnabled) return
 
         val am = audioManager ?: return
         try {
@@ -92,24 +130,10 @@ class AudioHapticManager(private val context: Context, private val prefs: Keyboa
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_SYSTEM)
             if (sysVol <= 0) return // muted in system
 
-            // Current ratio of system volume (0.0 .. 1.0)
             val systemRatio = if (maxVol > 0) (sysVol.toFloat() / maxVol.toFloat()) else 1.0f
-            // Scaled dynamically by system ratio and user preference
             val finalVolume = (systemRatio * prefs.soundVolume.coerceIn(0.1f, 1.0f)).coerceIn(0.01f, 1.0f)
 
-            val sp = soundPool
-            val soundId = when (effectType) {
-                AudioManager.FX_KEYPRESS_SPACEBAR -> soundSpacebarId
-                AudioManager.FX_KEYPRESS_DELETE -> soundDeleteId
-                AudioManager.FX_KEYPRESS_RETURN -> soundReturnId
-                else -> soundStandardId
-            }
-
-            if (sp != null && soundId > 0) {
-                // SoundPool on STREAM_SYSTEM: Hardware audio mixer directly responds to system volume changes!
-                sp.play(soundId, finalVolume, finalVolume, 1, 0, 1.0f)
-            } else {
-                // Fallback to AudioManager if SoundPool is not yet ready
+            if (profile == "system") {
                 if (!asyncExecutor.isShutdown && !asyncExecutor.isTerminated) {
                     asyncExecutor.execute {
                         try {
@@ -121,6 +145,42 @@ class AudioHapticManager(private val context: Context, private val prefs: Keyboa
                             } catch (_: Throwable) {}
                         }
                     }
+                }
+                return
+            }
+
+            val sp = soundPool
+            val soundId = when (profile) {
+                "samsung" -> when (effectType) {
+                    AudioManager.FX_KEYPRESS_SPACEBAR -> soundSamsungSpaceId
+                    AudioManager.FX_KEYPRESS_DELETE, AudioManager.FX_KEYPRESS_RETURN -> soundSamsungDelId
+                    else -> soundSamsungStdId
+                }
+                "mechanical" -> when (effectType) {
+                    AudioManager.FX_KEYPRESS_SPACEBAR -> soundMechSpaceId
+                    AudioManager.FX_KEYPRESS_DELETE, AudioManager.FX_KEYPRESS_RETURN -> soundMechDelId
+                    else -> soundMechStdId
+                }
+                "soft" -> when (effectType) {
+                    AudioManager.FX_KEYPRESS_SPACEBAR -> soundSoftSpaceId
+                    AudioManager.FX_KEYPRESS_DELETE, AudioManager.FX_KEYPRESS_RETURN -> soundSoftDelId
+                    else -> soundSoftStdId
+                }
+                else -> when (effectType) {
+                    AudioManager.FX_KEYPRESS_SPACEBAR -> soundSpacebarId
+                    AudioManager.FX_KEYPRESS_DELETE -> soundDeleteId
+                    AudioManager.FX_KEYPRESS_RETURN -> soundReturnId
+                    else -> soundStandardId
+                }
+            }
+
+            if (sp != null && soundId > 0) {
+                sp.play(soundId, finalVolume, finalVolume, 1, 0, 1.0f)
+            } else if (!asyncExecutor.isShutdown && !asyncExecutor.isTerminated) {
+                asyncExecutor.execute {
+                    try {
+                        am.playSoundEffect(effectType, finalVolume)
+                    } catch (_: Throwable) {}
                 }
             }
         } catch (_: Throwable) {}

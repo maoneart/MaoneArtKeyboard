@@ -434,13 +434,13 @@ class IosInputMethodService : InputMethodService() {
 
         val edit = ExtractEditText(this).apply {
             id = android.R.id.inputExtractEditText
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 .apply { setMargins(0, 0, dp(10), 0) }
-            minHeight = dp(44)
-            maxLines = 3
-            textSize = 16f
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            minHeight = dp(76)
+            maxLines = 4
+            textSize = 18f
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             includeFontPadding = false
         }
 
@@ -555,10 +555,10 @@ class IosInputMethodService : InputMethodService() {
 
             if (toolbar != null) {
                 val tbLp = toolbar.layoutParams
-                tbLp.height = dp(if (isLandscape) 30 else 38)
+                tbLp.height = dp(if (isLandscape) 34 else 38)
                 toolbar.layoutParams = tbLp
 
-                val btnSize = dp(if (isLandscape) 26 else 32)
+                val btnSize = dp(if (isLandscape) 28 else 32)
                 listOf(
                     R.id.btnQuickTranslate,
                     R.id.btnQuickClipboard,
@@ -575,10 +575,10 @@ class IosInputMethodService : InputMethodService() {
 
             if (container != null) {
                 val cLp = container.layoutParams
-                cLp.height = dp(if (isLandscape) 132 else 210)
+                cLp.height = dp(if (isLandscape) 172 else 210)
                 container.layoutParams = cLp
-                val padH = dp(if (isLandscape) 44 else 3)
-                val padV = dp(if (isLandscape) 2 else 2)
+                val padH = dp(if (isLandscape) 6 else 3)
+                val padV = dp(if (isLandscape) 3 else 2)
                 container.setPadding(padH, padV, padH, padV)
             }
         } catch (_: Throwable) {}

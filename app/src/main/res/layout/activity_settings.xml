@@ -343,14 +343,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Suara Ketukan iOS"
+                        android:text="Suara Ketikan"
                         android:textSize="15.5sp"
                         android:textColor="#000000" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Suara klik halus Tock Apple"
+                        android:text="Aktifkan efek suara saat mengetik"
                         android:textSize="11.5sp"
                         android:textColor="#8E8E93" />
                 </LinearLayout>
@@ -362,6 +362,73 @@
                     app:trackTint="@color/switch_track_selector"
                     app:thumbTint="@color/switch_thumb_selector"
                     app:useMaterialThemeColors="false" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0.5dp"
+                android:layout_marginStart="56dp"
+                android:background="#E5E5EA" />
+
+            <!-- Sound Profile Picker Row -->
+            <LinearLayout
+                android:id="@+id/rowSoundProfile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:src="@drawable/ic_settings_sound"
+                    android:background="@drawable/ios_icon_bg_blue"
+                    android:padding="6dp"
+                    app:tint="#FFFFFF"
+                    android:layout_marginEnd="12dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gaya Suara Ketikan"
+                        android:textSize="15.5sp"
+                        android:textColor="#000000" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Pilih iOS, Samsung, Sistem HP, atau Mechanical"
+                        android:textSize="11.5sp"
+                        android:textColor="#8E8E93" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvSoundProfile"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="iOS Tock"
+                    android:textSize="14sp"
+                    android:textColor="#8E8E93"
+                    android:layout_marginEnd="6dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="#C7C7CC" />
             </LinearLayout>
 
             <View

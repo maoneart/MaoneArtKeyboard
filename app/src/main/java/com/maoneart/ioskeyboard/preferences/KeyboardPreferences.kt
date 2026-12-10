@@ -18,6 +18,10 @@ class KeyboardPreferences(context: Context) {
         get() = prefs.getFloat("sound_volume", 0.7f)
         set(value) = prefs.edit().putFloat("sound_volume", value).apply()
 
+    var soundProfile: String
+        get() = prefs.getString("sound_profile", "ios") ?: "ios"
+        set(value) = prefs.edit().putString("sound_profile", value).apply()
+
     var isHapticEnabled: Boolean
         get() = prefs.getBoolean("haptic_enabled", true)
         set(value) = prefs.edit().putBoolean("haptic_enabled", value).apply()
