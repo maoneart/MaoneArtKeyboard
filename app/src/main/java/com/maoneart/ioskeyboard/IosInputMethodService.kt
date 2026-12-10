@@ -550,15 +550,24 @@ class IosInputMethodService : InputMethodService() {
     private fun adjustLayoutForOrientation(orientation: Int) {
         try {
             val isLandscape = (orientation == Configuration.ORIENTATION_LANDSCAPE)
+            val isTerminalLandscape = isLandscape && isTerminalOrRawInput()
             val toolbar = rootView?.findViewById<LinearLayout>(R.id.topToolbar)
             val container = keyboardContainer
 
             if (toolbar != null) {
                 val tbLp = toolbar.layoutParams
-                tbLp.height = dp(if (isLandscape) 34 else 38)
+                tbLp.height = dp(when {
+                    isTerminalLandscape -> 28
+                    isLandscape -> 34
+                    else -> 38
+                })
                 toolbar.layoutParams = tbLp
 
-                val btnSize = dp(if (isLandscape) 28 else 32)
+                val btnSize = dp(when {
+                    isTerminalLandscape -> 24
+                    isLandscape -> 28
+                    else -> 32
+                })
                 listOf(
                     R.id.btnQuickTranslate,
                     R.id.btnQuickClipboard,
@@ -575,10 +584,14 @@ class IosInputMethodService : InputMethodService() {
 
             if (container != null) {
                 val cLp = container.layoutParams
-                cLp.height = dp(if (isLandscape) 172 else 210)
+                cLp.height = dp(when {
+                    isTerminalLandscape -> 124
+                    isLandscape -> 172
+                    else -> 210
+                })
                 container.layoutParams = cLp
                 val padH = dp(if (isLandscape) 6 else 3)
-                val padV = dp(if (isLandscape) 3 else 2)
+                val padV = dp(if (isTerminalLandscape) 2 else if (isLandscape) 3 else 2)
                 container.setPadding(padH, padV, padH, padV)
             }
         } catch (_: Throwable) {}
