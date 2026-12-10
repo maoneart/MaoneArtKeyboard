@@ -2642,7 +2642,9 @@ class KeyboardLayout(private val context: Context) {
                 }
             }
 
-            textSize = if (isLandscape) 20f else 22f
+            textSize = if (isLandscape) 16.5f else 22f
+            includeFontPadding = false
+            minHeight = 0
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = false

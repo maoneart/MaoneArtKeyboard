@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.inputmethodservice.ExtractEditText
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -27,8 +28,10 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
@@ -372,6 +375,7 @@ class IosInputMethodService : InputMethodService() {
             updateTranslatePanelUI()
             applyThemeStyling(view)
             adjustLayoutForOrientation(resources.configuration.orientation)
+            updateExtractTextTheme()
             renderCurrentLayout()
 
             view
@@ -381,9 +385,25 @@ class IosInputMethodService : InputMethodService() {
         }
     }
 
+    private var extractContainer: LinearLayout? = null
+    private var extractEditText: ExtractEditText? = null
+    private var extractActionButton: Button? = null
+
     override fun onEvaluateFullscreenMode(): Boolean {
-        // Never allow full-screen extract mode in landscape so keyboard is always anchored cleanly at the bottom
-        return false
+        val config = resources.configuration
+        if (config.orientation != Configuration.ORIENTATION_LANDSCAPE) return false
+        // Keep Termux/raw terminals non-fullscreen so PTY stays visible
+        if (isTerminalOrRawInput()) return false
+        // Tablets/large screens have plenty of vertical room in landscape
+        if (config.screenHeightDp >= 480) return false
+        val info = currentInputEditorInfo
+        if (info != null) {
+            val noExtract = (info.imeOptions and EditorInfo.IME_FLAG_NO_EXTRACT_UI) != 0 ||
+                (info.imeOptions and EditorInfo.IME_FLAG_NO_FULLSCREEN) != 0
+            if (noExtract) return false
+        }
+        // Enable clean iOS extract box in compact phone landscape (e.g. WhatsApp) so typed text stays visible
+        return true
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
@@ -397,7 +417,117 @@ class IosInputMethodService : InputMethodService() {
 
     override fun updateFullscreenMode() {
         super.updateFullscreenMode()
-        setExtractViewShown(false)
+        setExtractViewShown(isFullscreenMode)
+        updateExtractTextTheme()
+    }
+
+    override fun onCreateExtractTextView(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+
+        val edit = ExtractEditText(this).apply {
+            id = android.R.id.inputExtractEditText
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, 0, dp(10), 0) }
+            minHeight = dp(44)
+            maxLines = 3
+            textSize = 16f
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            includeFontPadding = false
+        }
+
+        val accessories = LinearLayout(this).apply {
+            id = android.R.id.inputExtractAccessories
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val actionBtn = Button(this).apply {
+            id = android.R.id.inputExtractAction
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(40)
+            )
+            minWidth = dp(76)
+            setPadding(dp(14), 0, dp(14), 0)
+            textSize = 13.5f
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        }
+
+        accessories.addView(actionBtn)
+        container.addView(edit)
+        container.addView(accessories)
+
+        extractContainer = container
+        extractEditText = edit
+        extractActionButton = actionBtn
+        updateExtractTextTheme()
+        return container
+    }
+
+    private fun updateExtractTextTheme() {
+        val container = extractContainer ?: return
+        val edit = extractEditText ?: return
+        val actionBtn = extractActionButton ?: return
+
+        val isDark = isDarkMode()
+        val themeMode = prefs.themeMode
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+
+        val bgOuter = when {
+            isOnePiece -> Color.parseColor("#1A120B")
+            isWoody -> Color.parseColor("#2B1B12")
+            isDark -> Color.parseColor("#1C1C1E")
+            else -> Color.parseColor("#D1D5DB")
+        }
+        val boxFill = when {
+            isOnePiece -> Color.parseColor("#2E1F14")
+            isWoody -> Color.parseColor("#3E2723")
+            isDark -> Color.parseColor("#2C2C2E")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val boxStroke = when {
+            isOnePiece -> Color.parseColor("#8D6E63")
+            isWoody -> Color.parseColor("#6D4C41")
+            isDark -> Color.parseColor("#48484A")
+            else -> Color.parseColor("#CBD5E1")
+        }
+        val txtColor = if (isDark || isWoody || isOnePiece) Color.WHITE else Color.BLACK
+        val hintColor = if (isDark || isWoody || isOnePiece) Color.parseColor("#AEAEB2") else Color.parseColor("#64748B")
+        val btnColor = when {
+            isOnePiece -> Color.parseColor("#D97706")
+            isWoody -> Color.parseColor("#8D6E63")
+            else -> Color.parseColor("#007AFF")
+        }
+
+        container.setBackgroundColor(bgOuter)
+        edit.background = GradientDrawable().apply {
+            setColor(boxFill)
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), boxStroke)
+        }
+        edit.setTextColor(txtColor)
+        edit.setHintTextColor(hintColor)
+        actionBtn.background = GradientDrawable().apply {
+            setColor(btnColor)
+            cornerRadius = dp(10).toFloat()
+        }
+        actionBtn.setTextColor(Color.WHITE)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -409,6 +539,7 @@ class IosInputMethodService : InputMethodService() {
             layoutEngine.resetAllPressedStates()
             layoutEngine.clearHitBoxCache()
             adjustLayoutForOrientation(newConfig.orientation)
+            updateFullscreenMode()
             renderCurrentLayout()
             updateSuggestions()
         } catch (t: Throwable) {
@@ -424,10 +555,10 @@ class IosInputMethodService : InputMethodService() {
 
             if (toolbar != null) {
                 val tbLp = toolbar.layoutParams
-                tbLp.height = dp(if (isLandscape) 32 else 38)
+                tbLp.height = dp(if (isLandscape) 30 else 38)
                 toolbar.layoutParams = tbLp
 
-                val btnSize = dp(if (isLandscape) 28 else 32)
+                val btnSize = dp(if (isLandscape) 26 else 32)
                 listOf(
                     R.id.btnQuickTranslate,
                     R.id.btnQuickClipboard,
@@ -444,7 +575,7 @@ class IosInputMethodService : InputMethodService() {
 
             if (container != null) {
                 val cLp = container.layoutParams
-                cLp.height = dp(if (isLandscape) 145 else 210)
+                cLp.height = dp(if (isLandscape) 132 else 210)
                 container.layoutParams = cLp
                 val padH = dp(if (isLandscape) 44 else 3)
                 val padV = dp(if (isLandscape) 2 else 2)
@@ -508,6 +639,7 @@ class IosInputMethodService : InputMethodService() {
             }
 
             adjustLayoutForOrientation(resources.configuration.orientation)
+            updateExtractTextTheme()
             if (!isTerminalOrRawInput()) {
                 updateSuggestions()
             }
