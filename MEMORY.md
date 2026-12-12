@@ -754,3 +754,37 @@
           - *Anti-Racun `userDictionary`*: Kata tidak dikenal yang diketik sekali lalu dispasi tidak langsung masuk kamus permanen; hanya dipelajari setelah dipilih dari bar saran atau diketik ulang secara sadar (`>= 2x`), sehingga typo lama tidak pernah memblokir koreksi otomatis.
           - *Race-Free Auto-Correct Spasi*: `handleSpace()` memanggil `getBestAutoCorrection()` secara sinkron agar tidak membaca kandidat basi akibat debounce 20ms saat mengetik cepat.
           - *Indeks KBBI 74.500+ Kata & Pencarian Typo Tanpa Pemotongan*: Menghapus `break` dini di 12 kandidat, mengindeks KBBI berdasarkan `(hurufAwal, panjang)` untuk Typo Buster, memperbaiki `predictNextCharacters()` dengan 26 binary search unbiased (`'a'..'z'`), menjaga kata asli pengguna tetap muncul di slot kiri/tengah bar saran, serta menampilkan alternatif kata umum tetangga QWERTY (mis. `kadang` saat terketik `ladang`).
+
+### Milestone 2026-12-10 — Smart Landscape Extract Text View & Key Sizing (`v1.1.15`, `versionCode 115`)
+- **Perbaikan Teks Tidak Terlihat di Mode Landscape (WhatsApp / Chat Apps)** ([IosInputMethodService.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/IosInputMethodService.kt)):
+  - Mengubah `onEvaluateFullscreenMode()` agar mengaktifkan mode Extract View secara cerdas **hanya** saat orientasi `ORIENTATION_LANDSCAPE` di layar HP (`screenHeightDp < 480`), bukan terminal (`!isTerminalOrRawInput()`), dan tidak diblokir `IME_FLAG_NO_EXTRACT_UI`/`IME_FLAG_NO_FULLSCREEN`.
+  - Menambahkan `onCreateExtractTextView()` dan `updateExtractTextTheme()` bergaya iOS (mengikuti tema `light`, `dark`, `woody`, `onepiece` dengan kontras teks tinggi + tombol aksi `inputExtractAction`), serta menyelaraskan `updateFullscreenMode()` (`setExtractViewShown(isFullscreenMode)`).
+  - Menyesuaikan tinggi landscape (`topToolbar` `30dp`, `keyboardContainer` `132dp`).
+- **Perbaikan Teks Tuts Landscape** ([KeyboardLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/KeyboardLayout.kt)):
+  - Mengatur `textSize = 16.5f`, `includeFontPadding = false`, dan `minHeight = 0` pada `createKey()` agar huruf tidak terpotong di tombol landscape yang ramping.
+- **Build & Rilis**: Commit `1a2aee1` (`v1.1.15`), GitHub Actions run `48515241128` sukses (2m34s), APK (`14M`) terunduh ke `/sdcard/Download/iOSKeyboard.apk`.
+
+### Milestone 2026-12-10 — Split Landscape ala Samsung, Pilihan Gaya Suara, & Termux Landscape Fix (`v1.1.17`, `versionCode 117`)
+- **Split Keyboard Landscape ala Samsung + Span Teks Full di Atas** ([KeyboardLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/KeyboardLayout.kt), [IosInputMethodService.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/IosInputMethodService.kt)):
+  - Menambahkan `populateSplitLandscapeQwerty()` yang membelah layout QWERTY landscape menjadi 2 sisi (kiri & kanan dengan celah jempol di tengah, tombol lebih besar `172dp`, font `19sp`, dan dua tombol spasi dengan trackpad), tetap terbungkus `QuickPathContainerLayout` & `isMotionEventSplittingEnabled = true`.
+  - Memperbesar span kotak ketik Extract View di atas (`minHeight = 76dp`, `textSize = 18sp`, `Gravity.TOP`) khusus untuk aplikasi chat seperti WhatsApp saat landscape.
+- **Perbaikan Termux Landscape** (`adjustLayoutForOrientation`):
+  - Saat `isLandscape && isTerminalOrRawInput()`, tinggi keyboard otomatis dirampingkan (`toolbar 28dp` + `container 124dp` = `152dp`) sehingga `TerminalView` + Extra Keys Termux tidak kehabisan ruang vertikal dan tidak auto-hide.
+- **Pilihan Gaya Suara Ketikan** ([KeyboardPreferences.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/preferences/KeyboardPreferences.kt), [AudioHapticManager.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/audio/AudioHapticManager.kt), [SettingsActivity.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/settings/SettingsActivity.kt)):
+  - Menambahkan 9 aset suara WAV (`res/raw/keypress_samsung_*.wav`, `keypress_mech_*.wav`, `keypress_soft_*.wav`) dan dukungan profil `system` (`AudioManager.playSoundEffect` bawaan HP Samsung/Android).
+  - Menambahkan baris **Gaya Suara Ketikan** di Pengaturan (`iOS Tock`, `Samsung One UI`, `Suara Sistem HP`, `Mechanical Click`, `Soft Thock`) dengan preview suara instan.
+- **Build & Rilis**: Commit `1787b6c` (`v1.1.17`), GitHub Actions run `48519655787` sukses (2m8s), APK (`14M`) terunduh ke `/sdcard/Download/iOSKeyboard.apk`.
+
+### Milestone 2026-12-10 — Termux Landscape Anti Auto-Close (`v1.1.18`, `versionCode 118`)
+- **Bypass Total IPC `getTextBeforeCursor` untuk Terminal/Raw Input** ([IosInputMethodService.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/IosInputMethodService.kt)):
+  - Menambahkan guard `if (isTerminalOrRawInput()) return false` di `shouldAutoCapitalize()`, `if (isTerminalOrRawInput()) return` di `onUpdateSelection()`, serta `!isTerminalOrRawInput()` pada delayed `updateAutoCapitalization()` di `onStartInputView()` dan `updateSuggestions()` di `onConfigurationChanged()`.
+- **Build & Rilis**: Commit `44549f2` (`v1.1.18`), GitHub Actions run `48521421491` sukses (3m15s), APK (`14M`) terunduh ke `/sdcard/Download/iOSKeyboard.apk`.
+
+### Milestone 2026-12-12 — Perbaikan Sinkronisasi Konteks Kata, Mid-Word Editing, Hit-Box Layout, & Akurasi Koreksi (`v1.1.19`, `versionCode 119`)
+- **Sinkronisasi Konteks Kata & Mid-Word Editing** ([IosInputMethodService.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/IosInputMethodService.kt)):
+  - Menghapus short-circuit `if (composingWord.isNotEmpty()) return Pair(composingWord.toString(), "")` di `getTypingContext()` untuk aplikasi normal (`!isTerminalOrRawInput()`), sehingga saat huruf depan dihapus, kursor dipindah, atau spasi dihapus, ketikan baru selalu menyambung dengan teks sebelum kursor (`getTextBeforeCursor(64, 0)`).
+  - Menambahkan pembacaan `getTextAfterCursor(32, 0)` di `executeSuggestionUpdate()` dan `selectCandidate()` saat kursor berada di tengah kata, agar saran kata membaca gabungan prefix+suffix dan penggantian kandidat menghapus kedua sisi secara atomik.
+  - Membungkus `deleteSurroundingText` + `commitText` di `handleSpace()` dengan `beginBatchEdit()`/`endBatchEdit()` dan mencegah auto-correct saat spasi memecah kata di tengah (`isMidWordCursor`).
+- **Anti-Stale Hit-Box & Kalibrasi Typo 5-Huruf** ([QuickPathContainerLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/swipe/QuickPathContainerLayout.kt), [KeyboardLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/KeyboardLayout.kt), [SmartCorrectionEngine.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/correction/SmartCorrectionEngine.kt)):
+  - Menambahkan `onLayoutChanged` di `QuickPathContainerLayout.onLayout()` untuk otomatis me-refresh `rebuildHitBoxCache()` saat posisi/tinggi keyboard berubah.
+  - Menyelaraskan `maxDist` di `collectTypoCandidates()` menjadi `1` untuk kata `<= 5` huruf agar selaras dengan `isCorrectionMatch()` dan mencegah koreksi agresif.

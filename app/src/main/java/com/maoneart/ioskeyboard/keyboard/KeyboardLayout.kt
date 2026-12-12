@@ -695,6 +695,7 @@ class KeyboardLayout(private val context: Context) {
         root.clipChildren = false
         root.clipToPadding = false
         container.setKeyboardContentView(root)
+        container.onLayoutChanged = { container.post { rebuildHitBoxCache() } }
 
         root.post { rebuildHitBoxCache() }
 

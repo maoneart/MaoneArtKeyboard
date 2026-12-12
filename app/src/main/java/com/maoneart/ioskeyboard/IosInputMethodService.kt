@@ -2274,8 +2274,15 @@ class IosInputMethodService : InputMethodService() {
                         translateCursorPosition += replacement.length + 1
                         updateTranslateInputBoxVisual()
                     } else {
-                        currentInputConnection?.deleteSurroundingText(len, 0)
-                        currentInputConnection?.commitText("$replacement ", 1)
+                        currentInputConnection?.let { ic ->
+                            ic.beginBatchEdit()
+                            try {
+                                ic.deleteSurroundingText(len, 0)
+                                ic.commitText("$replacement ", 1)
+                            } finally {
+                                ic.endBatchEdit()
+                            }
+                        }
                     }
                     correctionEngine.recordWordUsage(replacement, 2, forceLearn = true)
                     composingWord.clear()
@@ -2287,10 +2294,15 @@ class IosInputMethodService : InputMethodService() {
             }
 
             // 2. Apple Auto-Correction on Spacebar (synchronous & race-free against 20ms UI debounce)
+            val isMidWordCursor = if (!isTranslatePanelOpen && activeWord.isNotEmpty()) {
+                val afterCh = currentInputConnection?.getTextAfterCursor(1, 0)?.firstOrNull()
+                afterCh != null && isWordChar(afterCh)
+            } else false
             val hasInternalCaseOrDigit = activeWord.any { it.isDigit() } || activeWord.drop(1).any { it.isUpperCase() }
             if (FancyFontManager.currentStyle == FancyFontManager.FancyStyle.NORMAL &&
                 prefs.isAutoCorrectEnabled &&
                 activeWord.length >= 3 &&
+                !isMidWordCursor &&
                 !hasInternalCaseOrDigit
             ) {
                 val bestCorrection = correctionEngine.getBestAutoCorrection(activeWord, prefs.activeLanguage)
@@ -2307,8 +2319,15 @@ class IosInputMethodService : InputMethodService() {
                         translateCursorPosition += formattedTarget.length + 1
                         updateTranslateInputBoxVisual()
                     } else {
-                        currentInputConnection?.deleteSurroundingText(len, 0)
-                        currentInputConnection?.commitText("$formattedTarget ", 1)
+                        currentInputConnection?.let { ic ->
+                            ic.beginBatchEdit()
+                            try {
+                                ic.deleteSurroundingText(len, 0)
+                                ic.commitText("$formattedTarget ", 1)
+                            } finally {
+                                ic.endBatchEdit()
+                            }
+                        }
                     }
                     correctionEngine.recordWordUsage(bestCorrection, 2, forceLearn = true)
                     composingWord.clear()
@@ -2617,17 +2636,23 @@ class IosInputMethodService : InputMethodService() {
                 return Pair(composingWord.toString(), "")
             }
 
-            // Fast-path in-memory: while user is actively typing a word, return immediately without Binder IPC!
-            if (composingWord.isNotEmpty()) {
+            val ic = currentInputConnection
+            val chars = ic?.getTextBeforeCursor(64, 0)
+            if (chars == null) {
                 return Pair(composingWord.toString(), "")
             }
+            val textBefore = chars.toString()
+            if (textBefore.isEmpty()) {
+                composingWord.clear()
+                return Pair("", "")
+            }
 
-            val ic = currentInputConnection
-            val chars = ic?.getTextBeforeCursor(60, 0)
-            val textBefore = chars?.toString() ?: ""
-            if (textBefore.isEmpty()) return Pair("", "")
-
-            return extractWordsFromContext(textBefore)
+            val extracted = extractWordsFromContext(textBefore)
+            composingWord.clear()
+            if (extracted.first.isNotEmpty()) {
+                composingWord.append(extracted.first)
+            }
+            return extracted
         } catch (_: Throwable) {
             return Pair(composingWord.toString(), "")
         }
@@ -2708,7 +2733,14 @@ class IosInputMethodService : InputMethodService() {
                 return
             }
 
-            val (currentWord, previousWord) = getTypingContext()
+            val (beforeWord, previousWord) = getTypingContext()
+            val midWordSuffix = if (!isTranslatePanelOpen && !isTerminalOrRawInput() && beforeWord.isNotEmpty()) {
+                val afterChars = currentInputConnection?.getTextAfterCursor(32, 0)?.toString() ?: ""
+                if (afterChars.isNotEmpty() && isWordChar(afterChars[0])) {
+                    afterChars.takeWhile { isWordChar(it) }
+                } else ""
+            } else ""
+            val currentWord = beforeWord + midWordSuffix
 
             val nextChars = if (currentWord.isNotEmpty()) {
                 correctionEngine.predictNextCharacters(currentWord, prefs.activeLanguage)
@@ -3013,7 +3045,14 @@ class IosInputMethodService : InputMethodService() {
             correctionEngine.recordWordUsage(cleanCandidate, 2, forceLearn = true)
 
             if (isTranslatePanelOpen) {
-                val (currentWord, previousWord) = getTypingContext()
+                val (beforeWord, previousWord) = getTypingContext()
+            val midWordSuffix = if (!isTranslatePanelOpen && !isTerminalOrRawInput() && beforeWord.isNotEmpty()) {
+                val afterChars = currentInputConnection?.getTextAfterCursor(32, 0)?.toString() ?: ""
+                if (afterChars.isNotEmpty() && isWordChar(afterChars[0])) {
+                    afterChars.takeWhile { isWordChar(it) }
+                } else ""
+            } else ""
+            val currentWord = beforeWord + midWordSuffix
                 val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
                 val textBefore = if (pos > 0) translatePanelBuffer.substring(0, pos) else ""
 
@@ -3068,6 +3107,11 @@ class IosInputMethodService : InputMethodService() {
                 // In normal apps (WhatsApp, Chrome, Notes, Instagram, WebViews, etc.):
                 val textBefore = ic?.getTextBeforeCursor(64, 0)?.toString() ?: ""
                 val (currentWord, previousWord) = extractWordsFromContext(textBefore)
+                val textAfter = if (currentWord.isNotEmpty()) ic?.getTextAfterCursor(32, 0)?.toString() ?: "" else ""
+                val afterWord = if (textAfter.isNotEmpty() && isWordChar(textAfter[0])) {
+                    textAfter.takeWhile { isWordChar(it) }
+                } else ""
+                val afterDeleteLen = afterWord.length
 
                 var lengthToDelete = currentWord.length
                 if (lengthToDelete == 0 && textBefore.isNotEmpty() && textBefore.last().isWhitespace() && previousWord.isNotEmpty()) {
@@ -3090,22 +3134,25 @@ class IosInputMethodService : InputMethodService() {
                 if (ic != null) {
                     ic.beginBatchEdit()
                     try {
-                        if (lengthToDelete > 0) {
+                        if (lengthToDelete > 0 || afterDeleteLen > 0) {
                             var deleted = false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                 try {
-                                    deleted = ic.deleteSurroundingTextInCodePoints(lengthToDelete, 0)
+                                    deleted = ic.deleteSurroundingTextInCodePoints(lengthToDelete, afterDeleteLen)
                                 } catch (_: Throwable) {}
                             }
                             if (!deleted) {
                                 try {
-                                    deleted = ic.deleteSurroundingText(lengthToDelete, 0)
+                                    deleted = ic.deleteSurroundingText(lengthToDelete, afterDeleteLen)
                                 } catch (_: Throwable) {}
                             }
                             // Fallback for apps/custom text views that silently ignore deleteSurroundingText:
                             if (!deleted) {
                                 repeat(lengthToDelete) {
                                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                                }
+                                repeat(afterDeleteLen) {
+                                    sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
                                 }
                             }
                         }

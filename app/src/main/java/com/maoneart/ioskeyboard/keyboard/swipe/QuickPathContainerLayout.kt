@@ -41,6 +41,14 @@ class QuickPathContainerLayout(
     private val activeFallbackViews = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<View, Boolean>())
     private val keyPopupPositions = HashMap<View, Pair<Float, Float>>()
     private var currentPopupOwner: View? = null
+    var onLayoutChanged: (() -> Unit)? = null
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed) {
+            onLayoutChanged?.invoke()
+        }
+    }
 
     private fun getPointerRawX(ev: MotionEvent, pointerIndex: Int): Float {
         if (pointerIndex < 0 || pointerIndex >= ev.pointerCount) return ev.rawX

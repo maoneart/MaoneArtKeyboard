@@ -815,7 +815,7 @@ class SmartCorrectionEngine(private val context: Context) {
         dict: Set<String>,
         onlyDist1Common: Boolean
     ): List<String> {
-        val maxDist = if (onlyDist1Common || word.length <= 4) 1 else 2
+        val maxDist = if (onlyDist1Common || word.length <= 5) 1 else 2
         val typoCandidates = mutableListOf<Pair<String, Int>>()
         val seen = HashSet<String>(64)
 
