@@ -179,7 +179,39 @@ class KeyboardLayout(private val context: Context) {
     var onTrackpadStateChanged: ((isActive: Boolean) -> Unit)? = null
     private var cancelCurrentTrackpad: (() -> Unit)? = null
 
+    // Rolling-Thumb Spacebar Coordination:
+    // If thumb A is holding Space (not yet in trackpad mode) and thumb B taps a letter,
+    // flush Space immediately BEFORE the letter so fast two-thumb typing never transposes "aku mau" -> "akum au".
+    private var pendingSpaceFlush: (() -> Unit)? = null
+
+    fun flushPendingSpaceIfNeeded() {
+        val flush = pendingSpaceFlush
+        if (flush != null) {
+            pendingSpaceFlush = null
+            flush.invoke()
+        }
+    }
+
+    private fun animateKeyPressDown(v: View) {
+        v.animate().cancel()
+        v.scaleX = 0.955f
+        v.scaleY = 0.955f
+    }
+
+    private fun animateKeyRelease(v: View) {
+        v.animate().cancel()
+        if (v.scaleX != 1f || v.scaleY != 1f) {
+            v.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(60L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
     fun resetTrackpadState() {
+        pendingSpaceFlush = null
         isSpaceTrackpadActive = false
         cancelCurrentTrackpad?.invoke()
         cancelCurrentTrackpad = null
@@ -189,15 +221,23 @@ class KeyboardLayout(private val context: Context) {
 
     fun clearHitBoxCache() {
         cachedHitBoxes = emptyList()
+        maxLetterRowBottom = 0
         popupController?.clearPopupPositionCache()
     }
 
     fun resetAllPressedStates() {
+        pendingSpaceFlush = null
         for ((tv, _) in letterKeyViews) {
             tv.isPressed = false
+            tv.animate().cancel()
+            tv.scaleX = 1f
+            tv.scaleY = 1f
         }
         for (box in cachedHitBoxes) {
             box.tv.isPressed = false
+            box.tv.animate().cancel()
+            box.tv.scaleX = 1f
+            box.tv.scaleY = 1f
         }
         popupController?.resetFallbackPressedViews()
         popupController?.hidePopup()
@@ -216,17 +256,32 @@ class KeyboardLayout(private val context: Context) {
     )
 
     private var cachedHitBoxes: List<KeyHitBox> = emptyList()
+    private var maxLetterRowBottom: Int = 0
 
+    /**
+     * Builds hit-boxes strictly in local coordinates relative to QuickPathContainerLayout.
+     * 100% immune to IME slide-up window animations, split-screen offsets, and zero JNI getLocationOnScreen() overhead.
+     */
     fun rebuildHitBoxCache() {
-        val loc = IntArray(2)
+        val container = popupController ?: return
         val boxes = mutableListOf<KeyHitBox>()
+        var bottomEdge = 0
         for ((tv, charStr) in letterKeyViews) {
-            if (!tv.isShown || tv.width == 0) continue
-            tv.getLocationOnScreen(loc)
-            val l = loc[0]
-            val t = loc[1]
+            if (!tv.isShown || tv.width == 0 || tv.height == 0) continue
+            var relX = 0
+            var relY = 0
+            var cur: View? = tv
+            while (cur != null && cur !== container) {
+                relX += cur.left
+                relY += cur.top
+                cur = cur.parent as? View
+            }
+            if (cur !== container) continue
+            val l = relX
+            val t = relY
             val r = l + tv.width
             val b = t + tv.height
+            if (b > bottomEdge) bottomEdge = b
             boxes.add(
                 KeyHitBox(
                     tv = tv,
@@ -239,6 +294,7 @@ class KeyboardLayout(private val context: Context) {
         }
         if (boxes.isNotEmpty()) {
             cachedHitBoxes = boxes
+            maxLetterRowBottom = bottomEdge
             popupController?.clearPopupPositionCache()
         }
     }
@@ -675,9 +731,12 @@ class KeyboardLayout(private val context: Context) {
             isKeyPopupEnabled = isKeyPopupEnabled,
             themeMode = themeMode,
             isDark = isDark,
-            findKeyAtCoords = { rx, ry -> findKeyAt(rx, ry) },
-            findKeyViewAtCoords = { rx, ry -> findKeyViewAt(rx, ry) },
-            onFallbackKeyAction = { keyStr, _ -> onKeyAction(keyStr) },
+            findKeyAtCoords = { lx, ly -> findKeyAt(lx, ly) },
+            findKeyViewAtCoords = { lx, ly -> findKeyViewAt(lx, ly) },
+            onFallbackKeyAction = { keyStr, _ ->
+                flushPendingSpaceIfNeeded()
+                onKeyAction(keyStr)
+            },
             onSwipeCompleted = onSwipeComplete,
             onSwipeCharDetected = onSwipeHaptic,
             onSwipeLiveUpdate = onSwipeLiveUpdate
@@ -934,7 +993,7 @@ class KeyboardLayout(private val context: Context) {
         root.addView(r4)
     }
 
-    private fun findBestHitBox(rawX: Float, rawY: Float): KeyHitBox? {
+    private fun findBestHitBox(localX: Float, localY: Float): KeyHitBox? {
         var boxes = cachedHitBoxes
         if (boxes.isEmpty()) {
             rebuildHitBoxCache()
@@ -942,19 +1001,24 @@ class KeyboardLayout(private val context: Context) {
         }
         if (boxes.isEmpty()) return null
 
-        val rx = rawX.toInt()
-        val ry = rawY.toInt()
+        // Do not hijack taps landing in Row 4 (Spacebar / 123 / Return zone) into Row 3 letters!
+        if (maxLetterRowBottom > 0 && localY > maxLetterRowBottom + dp(8)) {
+            return null
+        }
+
+        val lx = localX.toInt()
+        val ly = localY.toInt()
         val exactTol = dp(2)
         for (box in boxes) {
             val r = box.hitRect
-            if (rx in (r.left - exactTol)..(r.right + exactTol) &&
-                ry in (r.top - exactTol)..(r.bottom + exactTol)) {
+            if (lx in (r.left - exactTol)..(r.right + exactTol) &&
+                ly in (r.top - exactTol)..(r.bottom + exactTol)) {
                 return box
             }
         }
 
-        // Gentle predictive tie-breaker (max ~5% boundary shift) so big-thumb touches
-        // never get hijacked away from a clearly closer key.
+        // Zero dead-zone fallback up to 36dp with tighter vertical axis weighting (prevents cross-row jumps)
+        // and subtle predictive tie-breaker (max ~3% boundary shift) so thumbs never get hijacked.
         val maxSnapRadius = dp(36).toFloat()
         val maxSnapRadiusSq = maxSnapRadius * maxSnapRadius
 
@@ -962,12 +1026,12 @@ class KeyboardLayout(private val context: Context) {
         var bestScore = Float.MAX_VALUE
 
         for (box in boxes) {
-            val dx = rawX - box.centerX
-            val dy = rawY - box.centerY
+            val dx = localX - box.centerX
+            val dy = (localY - box.centerY) * 1.25f
             val distSq = dx * dx + dy * dy
             if (distSq <= maxSnapRadiusSq) {
                 val charC = box.charStr.firstOrNull()?.lowercaseChar() ?: ' '
-                val weight = if (predictedNextChars.contains(charC)) 0.90f else 1.0f
+                val weight = if (predictedNextChars.contains(charC)) 0.94f else 1.0f
                 val weightedDist = distSq * weight
                 if (weightedDist < bestScore) {
                     bestScore = weightedDist
@@ -979,15 +1043,15 @@ class KeyboardLayout(private val context: Context) {
         return bestBox
     }
 
-    private fun findKeyAt(rawX: Float, rawY: Float): Pair<String, android.graphics.Rect>? {
-        val bestBox = findBestHitBox(rawX, rawY) ?: return null
+    private fun findKeyAt(localX: Float, localY: Float): Pair<String, android.graphics.Rect>? {
+        val bestBox = findBestHitBox(localX, localY) ?: return null
         val activeText = (bestBox.tv.tag as? String)?.ifEmpty { null }
             ?: bestBox.tv.text.toString().ifEmpty { bestBox.charStr }
         return Pair(activeText, bestBox.hitRect)
     }
 
-    private fun findKeyViewAt(rawX: Float, rawY: Float): View? {
-        return findBestHitBox(rawX, rawY)?.tv
+    private fun findKeyViewAt(localX: Float, localY: Float): View? {
+        return findBestHitBox(localX, localY)?.tv
     }
 
     // --- 2. SYMBOLS LAYOUT (123 & #+=) ---
@@ -2928,6 +2992,7 @@ class KeyboardLayout(private val context: Context) {
         val handler = Handler(Looper.getMainLooper())
         var isTrackpadActive = false
         var isSelectingText = false
+        var spaceCommittedEarly = false
         var activePointerId = -1
         var startX = 0f
         var startY = 0f
@@ -2963,6 +3028,7 @@ class KeyboardLayout(private val context: Context) {
         }
 
         val activateRunnable = Runnable {
+            pendingSpaceFlush = null
             isTrackpadActive = true
             isSpaceTrackpadActive = true
             isSelectingText = false
@@ -3026,6 +3092,7 @@ class KeyboardLayout(private val context: Context) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    animateKeyPressDown(v)
                     activePointerId = event.getPointerId(0)
                     startX = event.x
                     startY = event.y
@@ -3033,13 +3100,21 @@ class KeyboardLayout(private val context: Context) {
                     lastStepY = event.y
                     isTrackpadActive = false
                     isSelectingText = false
+                    spaceCommittedEarly = false
                     try {
                         v.performHapticFeedback(
                             android.view.HapticFeedbackConstants.KEYBOARD_TAP,
                             android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
                         )
                     } catch (_: Throwable) {}
-                    handler.postDelayed(activateRunnable, 260L)
+                    pendingSpaceFlush = {
+                        if (!isTrackpadActive && !spaceCommittedEarly) {
+                            handler.removeCallbacks(activateRunnable)
+                            spaceCommittedEarly = true
+                            onSpaceAction()
+                        }
+                    }
+                    handler.postDelayed(activateRunnable, 280L)
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -3118,33 +3193,42 @@ class KeyboardLayout(private val context: Context) {
                     if (event.getPointerId(pIdx) == activePointerId) {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         handler.removeCallbacks(activateRunnable)
+                        pendingSpaceFlush = null
                         v.isPressed = false
+                        animateKeyRelease(v)
                         activePointerId = -1
                         if (isTrackpadActive) {
                             endTrackpadSession()
-                        } else {
+                        } else if (!spaceCommittedEarly) {
                             onSpaceAction()
                         }
+                        spaceCommittedEarly = false
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     handler.removeCallbacks(activateRunnable)
+                    pendingSpaceFlush = null
                     v.isPressed = false
+                    animateKeyRelease(v)
                     activePointerId = -1
                     if (isTrackpadActive) {
                         endTrackpadSession()
-                    } else {
+                    } else if (!spaceCommittedEarly) {
                         onSpaceAction()
                     }
+                    spaceCommittedEarly = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     handler.removeCallbacks(activateRunnable)
+                    pendingSpaceFlush = null
                     v.isPressed = false
+                    animateKeyRelease(v)
                     activePointerId = -1
+                    spaceCommittedEarly = false
                     endTrackpadSession()
                     true
                 }
@@ -3168,8 +3252,10 @@ class KeyboardLayout(private val context: Context) {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    flushPendingSpaceIfNeeded()
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     v.isPressed = true
+                    animateKeyPressDown(v)
 
                     try {
                         v.performHapticFeedback(
@@ -3185,18 +3271,28 @@ class KeyboardLayout(private val context: Context) {
                     // Anti-mendem watchdog: auto-release pressed state after 180ms if Android drops ACTION_UP
                     val r = Runnable {
                         v.isPressed = false
-                        popupController?.hidePopup(v)
+                        animateKeyRelease(v)
+                        popupController?.hidePopup(v, delayed = false)
                     }
                     watchdogRunnable = r
                     v.postDelayed(r, 180L)
 
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     watchdogRunnable = null
                     v.isPressed = false
-                    popupController?.hidePopup(v)
+                    animateKeyRelease(v)
+                    popupController?.hidePopup(v, delayed = true)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    watchdogRunnable?.let { v.removeCallbacks(it) }
+                    watchdogRunnable = null
+                    v.isPressed = false
+                    animateKeyRelease(v)
+                    popupController?.hidePopup(v, delayed = false)
                     true
                 }
                 else -> false
@@ -3217,8 +3313,10 @@ class KeyboardLayout(private val context: Context) {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    flushPendingSpaceIfNeeded()
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     v.isPressed = true
+                    animateKeyPressDown(v)
                     try {
                         v.performHapticFeedback(
                             android.view.HapticFeedbackConstants.KEYBOARD_TAP,
@@ -3230,17 +3328,27 @@ class KeyboardLayout(private val context: Context) {
                     onTrigger()
                     val r = Runnable {
                         v.isPressed = false
-                        popupController?.hidePopup(v)
+                        animateKeyRelease(v)
+                        popupController?.hidePopup(v, delayed = false)
                     }
                     watchdogRunnable = r
                     v.postDelayed(r, 180L)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     watchdogRunnable = null
                     v.isPressed = false
-                    popupController?.hidePopup(v)
+                    animateKeyRelease(v)
+                    popupController?.hidePopup(v, delayed = true)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    watchdogRunnable?.let { v.removeCallbacks(it) }
+                    watchdogRunnable = null
+                    v.isPressed = false
+                    animateKeyRelease(v)
+                    popupController?.hidePopup(v, delayed = false)
                     true
                 }
                 else -> false
@@ -3261,8 +3369,10 @@ class KeyboardLayout(private val context: Context) {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    flushPendingSpaceIfNeeded()
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     v.isPressed = true
+                    animateKeyPressDown(v)
                     try {
                         v.performHapticFeedback(
                             android.view.HapticFeedbackConstants.KEYBOARD_TAP,
@@ -3270,7 +3380,10 @@ class KeyboardLayout(private val context: Context) {
                         )
                     } catch (_: Throwable) {}
                     onTrigger()
-                    val r = Runnable { v.isPressed = false }
+                    val r = Runnable {
+                        v.isPressed = false
+                        animateKeyRelease(v)
+                    }
                     watchdogRunnable = r
                     v.postDelayed(r, 180L)
                     true
@@ -3279,6 +3392,7 @@ class KeyboardLayout(private val context: Context) {
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     watchdogRunnable = null
                     v.isPressed = false
+                    animateKeyRelease(v)
                     true
                 }
                 else -> false
@@ -3374,6 +3488,7 @@ class KeyboardLayout(private val context: Context) {
 
         fun cancelRepeat(v: View) {
             v.isPressed = false
+            animateKeyRelease(v)
             repeatRunnable?.let { handler.removeCallbacks(it) }
             repeatRunnable = null
             activePointerId = -1
@@ -3388,8 +3503,10 @@ class KeyboardLayout(private val context: Context) {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    flushPendingSpaceIfNeeded()
                     cancelRepeat(v)
                     v.isPressed = true
+                    animateKeyPressDown(v)
                     activePointerId = event.getPointerId(0)
                     deleteCount = 0
                     try {

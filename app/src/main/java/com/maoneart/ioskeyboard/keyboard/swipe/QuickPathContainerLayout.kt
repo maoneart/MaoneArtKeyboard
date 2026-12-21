@@ -29,6 +29,8 @@ class QuickPathContainerLayout(
 
     private var startX = 0f
     private var startY = 0f
+    private var activeSwipePointerId = -1
+    private var swipeStartedOnLetter = false
     private var isSwiping = false
     private val swipedChars = mutableListOf<Char>()
     private val swipeTrailView = SwipeTrailView(context).apply {
@@ -36,28 +38,34 @@ class QuickPathContainerLayout(
         isFocusable = false
     }
 
-    private val touchSlop = 38f * resources.displayMetrics.density
+    // 52dp slop (> 1 key width ~36dp) prevents accidental swipe hijacking during fast rolling-thumb taps
+    private val touchSlop = 52f * resources.displayMetrics.density
+    private val twoCharSwipeDistance = 64f * resources.displayMetrics.density
     private var activeFallbackView: View? = null
     private val activeFallbackViews = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<View, Boolean>())
     private val keyPopupPositions = HashMap<View, Pair<Float, Float>>()
     private var currentPopupOwner: View? = null
+    private var hidePopupRunnable: Runnable? = null
     var onLayoutChanged: (() -> Unit)? = null
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         if (changed) {
+            keyPopupPositions.clear()
             onLayoutChanged?.invoke()
         }
     }
 
-    private fun getPointerRawX(ev: MotionEvent, pointerIndex: Int): Float {
-        if (pointerIndex < 0 || pointerIndex >= ev.pointerCount) return ev.rawX
-        return ev.getX(pointerIndex) + (ev.rawX - ev.x)
-    }
-
-    private fun getPointerRawY(ev: MotionEvent, pointerIndex: Int): Float {
-        if (pointerIndex < 0 || pointerIndex >= ev.pointerCount) return ev.rawY
-        return ev.getY(pointerIndex) + (ev.rawY - ev.y)
+    private fun computeRelativeOffset(child: View): Pair<Float, Float>? {
+        var relX = 0f
+        var relY = 0f
+        var cur: View? = child
+        while (cur != null && cur !== this) {
+            relX += cur.left.toFloat()
+            relY += cur.top.toFloat()
+            cur = cur.parent as? View
+        }
+        return if (cur === this) Pair(relX, relY) else null
     }
 
     fun clearPopupPositionCache() {
@@ -138,27 +146,27 @@ class QuickPathContainerLayout(
 
     /**
      * Ultra-Snappy 120 FPS Key Bubble:
-     * Uses In-Memory Hardware-Accelerated translationX / translationY cache.
-     * Zero JNI hierarchy traversals and zero requestLayout() passes during rapid typing.
+     * Uses local container-relative coordinates (zero getLocationOnScreen() drift during IME animations)
+     * and pure GPU translation/scale properties with zero requestLayout() passes.
      */
     fun showPopupForKey(keyView: View, label: String) {
         if (!isKeyPopupEnabled) return
         if (keyView.width <= 0 || !keyView.isShown) return
 
+        hidePopupRunnable?.let { removeCallbacks(it) }
+        hidePopupRunnable = null
+
         var pos = keyPopupPositions[keyView]
         if (pos == null) {
-            val loc = IntArray(2)
-            val myLoc = IntArray(2)
-            keyView.getLocationOnScreen(loc)
-            getLocationOnScreen(myLoc)
-
-            val keyCenterX = loc[0] + keyView.width / 2
-            val targetX = (keyCenterX - myLoc[0]) - popupW / 2f
-            val targetY = (loc[1] - myLoc[1]) - popupH + popupOffsetTop.toFloat()
+            val rel = computeRelativeOffset(keyView) ?: return
+            val keyCenterX = rel.first + keyView.width / 2f
+            val targetX = keyCenterX - popupW / 2f
+            val targetY = rel.second - popupH + popupOffsetTop.toFloat()
             pos = Pair(targetX, targetY)
             keyPopupPositions[keyView] = pos
         }
 
+        val switchingKey = (currentPopupOwner !== keyView || popupBubble.visibility != View.VISIBLE)
         currentPopupOwner = keyView
         popupBubble.translationX = pos.first
         popupBubble.translationY = pos.second
@@ -167,13 +175,44 @@ class QuickPathContainerLayout(
         if (popupBubble.visibility != View.VISIBLE) {
             popupBubble.visibility = View.VISIBLE
         }
+        if (switchingKey) {
+            popupBubble.animate().cancel()
+            popupBubble.scaleX = 0.90f
+            popupBubble.scaleY = 0.90f
+            popupBubble.alpha = 0.92f
+            popupBubble.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(42L)
+                .start()
+        }
     }
 
-    fun hidePopup(owner: View? = null) {
+    fun hidePopup(owner: View? = null, delayed: Boolean = false) {
         if (owner != null && currentPopupOwner != null && currentPopupOwner !== owner) {
             return
         }
+        hidePopupRunnable?.let { removeCallbacks(it) }
+        hidePopupRunnable = null
+
+        if (delayed && popupBubble.visibility == View.VISIBLE) {
+            val ownerSnapshot = owner
+            val r = Runnable {
+                if (ownerSnapshot == null || currentPopupOwner === ownerSnapshot) {
+                    currentPopupOwner = null
+                    popupBubble.animate().cancel()
+                    popupBubble.visibility = View.GONE
+                }
+                hidePopupRunnable = null
+            }
+            hidePopupRunnable = r
+            postDelayed(r, 36L)
+            return
+        }
+
         currentPopupOwner = null
+        popupBubble.animate().cancel()
         if (popupBubble.visibility != View.GONE) {
             popupBubble.visibility = View.GONE
         }
@@ -182,6 +221,8 @@ class QuickPathContainerLayout(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (!isSwipeEnabled) return false
         if (ev.pointerCount > 1) {
+            swipeStartedOnLetter = false
+            activeSwipePointerId = -1
             if (isSwiping) {
                 isSwiping = false
                 swipedChars.clear()
@@ -193,42 +234,49 @@ class QuickPathContainerLayout(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val pIdx = ev.actionIndex
-                val rawX = getPointerRawX(ev, pIdx)
-                val rawY = getPointerRawY(ev, pIdx)
-                startX = rawX
-                startY = rawY
+                activeSwipePointerId = ev.getPointerId(pIdx)
+                val lx = ev.getX(pIdx)
+                val ly = ev.getY(pIdx)
+                startX = lx
+                startY = ly
 
                 isSwiping = false
                 swipedChars.clear()
-                val keyInfo = findKeyAtCoords(rawX, rawY)
+                val keyInfo = findKeyAtCoords(lx, ly)
                 if (keyInfo != null && keyInfo.first.isNotEmpty() && keyInfo.first[0].isLetter()) {
+                    swipeStartedOnLetter = true
                     swipedChars.add(keyInfo.first[0].lowercaseChar())
+                } else {
+                    swipeStartedOnLetter = false
                 }
                 return false
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Multi-touch means user is typing with two thumbs -> cancel swipe detection!
+                // Multi-touch means user is typing with two thumbs -> cancel swipe detection immediately!
+                swipeStartedOnLetter = false
+                activeSwipePointerId = -1
                 isSwiping = false
                 swipedChars.clear()
-                hidePopup()
                 swipeTrailView.clearTrail()
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!isSwiping && ev.pointerCount == 1) {
-                    val dist = hypot((ev.rawX - startX).toDouble(), (ev.rawY - startY).toDouble()).toFloat()
-                    // Swipe only triggers when finger moves beyond touchSlop AND visits another distinct letter key
+                if (!isSwiping && swipeStartedOnLetter && ev.pointerCount == 1) {
+                    val pIdx = if (activeSwipePointerId != -1) ev.findPointerIndex(activeSwipePointerId) else 0
+                    if (pIdx < 0 || pIdx >= ev.pointerCount) return false
+                    val lx = ev.getX(pIdx)
+                    val ly = ev.getY(pIdx)
+                    val dist = hypot((lx - startX).toDouble(), (ly - startY).toDouble()).toFloat()
+                    // Require deliberate glide beyond 52dp (> 1 key width) AND visiting a distinct letter key
+                    // (or >= 64dp for 2-letter glides) so fast rolling-thumb taps never accidentally trigger swipe.
                     if (isSwipeEnabled && dist > touchSlop) {
-                        val currentKey = findKeyAtCoords(ev.rawX, ev.rawY)
+                        val currentKey = findKeyAtCoords(lx, ly)
                         if (currentKey != null && currentKey.first.isNotEmpty() && currentKey.first[0].isLetter()) {
                             val c = currentKey.first[0].lowercaseChar()
-                            if (swipedChars.isEmpty()) {
-                                swipedChars.add(c)
-                            } else if (swipedChars.last() != c) {
-                                // Genuinely moving to another key -> start QuickPath gesture!
+                            if (swipedChars.isNotEmpty() && swipedChars.last() != c && dist >= twoCharSwipeDistance) {
                                 hidePopup()
                                 isSwiping = true
-                                swipeTrailView.addPoint(ev.x, ev.y)
+                                swipeTrailView.addPoint(lx, ly)
                                 swipedChars.add(c)
                                 onSwipeCharDetected()
                                 onSwipeLiveUpdate(ArrayList(swipedChars))
@@ -240,7 +288,8 @@ class QuickPathContainerLayout(
                 return isSwiping
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                hidePopup()
+                swipeStartedOnLetter = false
+                activeSwipePointerId = -1
                 isSwiping = false
                 swipedChars.clear()
                 swipeTrailView.clearTrail()
@@ -254,9 +303,17 @@ class QuickPathContainerLayout(
         hidePopup()
         for (v in activeFallbackViews) {
             v.isPressed = false
+            v.animate().cancel()
+            v.scaleX = 1f
+            v.scaleY = 1f
         }
         activeFallbackViews.clear()
-        activeFallbackView?.isPressed = false
+        activeFallbackView?.let {
+            it.isPressed = false
+            it.animate().cancel()
+            it.scaleX = 1f
+            it.scaleY = 1f
+        }
         activeFallbackView = null
     }
 
@@ -276,15 +333,18 @@ class QuickPathContainerLayout(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val pIdx = ev.actionIndex
-                val pRawX = getPointerRawX(ev, pIdx)
-                val pRawY = getPointerRawY(ev, pIdx)
+                val lx = ev.getX(pIdx)
+                val ly = ev.getY(pIdx)
 
-                // Fallback Hit-Resolver: Catches touches landing in margins, padding, or dead gaps
-                val keyInfo = findKeyAtCoords(pRawX, pRawY)
+                // Fallback Hit-Resolver: Catches touches landing in margins, padding, or dead gaps (local coords)
+                val keyInfo = findKeyAtCoords(lx, ly)
                 if (keyInfo != null && keyInfo.first.isNotEmpty()) {
-                    val targetView = findKeyViewAtCoords(pRawX, pRawY)
+                    val targetView = findKeyViewAtCoords(lx, ly)
                     targetView?.let { tv ->
                         tv.isPressed = true
+                        tv.animate().cancel()
+                        tv.scaleX = 0.955f
+                        tv.scaleY = 0.955f
                         activeFallbackViews.add(tv)
                         try {
                             tv.performHapticFeedback(
@@ -296,8 +356,9 @@ class QuickPathContainerLayout(
                         // Anti-mendem watchdog: auto-release fallback key after 180ms
                         tv.postDelayed({
                             tv.isPressed = false
+                            tv.animate().scaleX(1f).scaleY(1f).setDuration(60L).start()
                             activeFallbackViews.remove(tv)
-                            hidePopup(tv)
+                            hidePopup(tv, delayed = false)
                         }, 180L)
                     }
                     onFallbackKeyAction(keyInfo.first, targetView)
@@ -308,9 +369,13 @@ class QuickPathContainerLayout(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (isSwiping && isSwipeEnabled) {
+                    val pIdx = if (activeSwipePointerId != -1) ev.findPointerIndex(activeSwipePointerId) else 0
+                    if (pIdx < 0 || pIdx >= ev.pointerCount) return true
+                    val lx = ev.getX(pIdx)
+                    val ly = ev.getY(pIdx)
                     hidePopup()
-                    swipeTrailView.addPoint(ev.x, ev.y)
-                    val keyInfo = findKeyAtCoords(ev.rawX, ev.rawY)
+                    swipeTrailView.addPoint(lx, ly)
+                    val keyInfo = findKeyAtCoords(lx, ly)
                     if (keyInfo != null && keyInfo.first.isNotEmpty() && keyInfo.first[0].isLetter()) {
                         val c = keyInfo.first[0].lowercaseChar()
                         if (swipedChars.isEmpty() || swipedChars.last() != c) {
@@ -323,17 +388,23 @@ class QuickPathContainerLayout(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                hidePopup()
+                hidePopup(delayed = !isSwiping)
                 for (v in activeFallbackViews) {
                     v.isPressed = false
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(60L).start()
                 }
                 activeFallbackViews.clear()
-                activeFallbackView?.isPressed = false
+                activeFallbackView?.let {
+                    it.isPressed = false
+                    it.animate().scaleX(1f).scaleY(1f).setDuration(60L).start()
+                }
                 activeFallbackView = null
                 swipeTrailView.clearTrail()
                 if (isSwiping && swipedChars.size >= 2) {
                     onSwipeCompleted(ArrayList(swipedChars))
                 }
+                swipeStartedOnLetter = false
+                activeSwipePointerId = -1
                 isSwiping = false
                 swipedChars.clear()
                 return true

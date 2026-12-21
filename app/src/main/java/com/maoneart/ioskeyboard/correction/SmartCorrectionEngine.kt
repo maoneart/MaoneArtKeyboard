@@ -370,6 +370,24 @@ class SmartCorrectionEngine(private val context: Context) {
     )
 
     private val customWords = mutableSetOf<String>()
+    @Volatile private var cachedIndonesianDict: Set<String> = indonesianWords
+    @Volatile private var cachedEnglishDict: Set<String> = englishWords
+
+    // ThreadLocal reusable 3-row buffer for zero-allocation Damerau-Levenshtein (eliminates GC pauses on 120Hz typing)
+    private val dlRowBuffers = ThreadLocal.withInitial {
+        Array(3) { IntArray(64) }
+    }
+
+    private fun refreshCombinedDicts() {
+        cachedIndonesianDict = if (customWords.isEmpty()) indonesianWords else LinkedHashSet<String>(indonesianWords.size + customWords.size).apply {
+            addAll(indonesianWords)
+            addAll(customWords)
+        }
+        cachedEnglishDict = if (customWords.isEmpty()) englishWords else LinkedHashSet<String>(englishWords.size + customWords.size).apply {
+            addAll(englishWords)
+            addAll(customWords)
+        }
+    }
 
     // 74,500+ Official KBBI Dictionary loaded in background for instant O(log N) prefix retrieval
     private val kbbiWords = ArrayList<String>(75000)
@@ -404,6 +422,7 @@ class SmartCorrectionEngine(private val context: Context) {
                     }
                 }
             }
+            refreshCombinedDicts()
         } catch (_: Exception) {}
     }
 
@@ -730,8 +749,8 @@ class SmartCorrectionEngine(private val context: Context) {
         }
 
         val dict = when (lang) {
-            "en" -> englishWords + customWords
-            else -> indonesianWords + customWords
+            "en" -> cachedEnglishDict
+            else -> cachedIndonesianDict
         }
 
         val result = linkedSetOf<String>()
@@ -832,7 +851,7 @@ class SmartCorrectionEngine(private val context: Context) {
                 return
             }
 
-            val dist = damerauLevenshtein(word, candidate)
+            val dist = damerauLevenshteinBounded(word, candidate, maxDist)
             if (dist <= maxDist) {
                 var score = dist * 25
                 if (candidate[0] == word[0]) {
@@ -919,30 +938,58 @@ class SmartCorrectionEngine(private val context: Context) {
         return qwertyNeighbors[c1]?.contains(c2) == true || qwertyNeighbors[c2]?.contains(c1) == true
     }
 
-    private fun damerauLevenshtein(s1: String, s2: String): Int {
+    /**
+     * Zero-allocation, early-exit banded Damerau-Levenshtein distance.
+     * Returns maxDist + 1 immediately as soon as no valid alignment within maxDist is possible.
+     */
+    private fun damerauLevenshteinBounded(s1: String, s2: String, maxDist: Int): Int {
         val len1 = s1.length
         val len2 = s2.length
-        val d = Array(len1 + 1) { IntArray(len2 + 1) }
+        if (abs(len1 - len2) > maxDist) return maxDist + 1
+        if (len1 == 0) return len2
+        if (len2 == 0) return len1
 
-        for (i in 0..len1) d[i][0] = i
-        for (j in 0..len2) d[0][j] = j
+        val bufs = dlRowBuffers.get()!!
+        val needed = len2 + 1
+        if (bufs[0].size < needed) {
+            val newSize = maxOf(needed, 64)
+            bufs[0] = IntArray(newSize)
+            bufs[1] = IntArray(newSize)
+            bufs[2] = IntArray(newSize)
+        }
+        var prevPrev = bufs[0]
+        var prev = bufs[1]
+        var curr = bufs[2]
+
+        for (j in 0..len2) prev[j] = j
 
         for (i in 1..len1) {
+            curr[0] = i
+            var rowMin = i
+            val c1 = s1[i - 1]
             for (j in 1..len2) {
-                val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
-                var minVal = min(
-                    min(d[i - 1][j] + 1, d[i][j - 1] + 1),
-                    d[i - 1][j - 1] + cost
+                val c2 = s2[j - 1]
+                val cost = if (c1 == c2) 0 else 1
+                var v = min(
+                    min(prev[j] + 1, curr[j - 1] + 1),
+                    prev[j - 1] + cost
                 )
-
-                // Transposition of adjacent letters (e.g. "akmu" -> "kamu")
-                if (i > 1 && j > 1 && s1[i - 1] == s2[j - 2] && s1[i - 2] == s2[j - 1]) {
-                    minVal = min(minVal, d[i - 2][j - 2] + 1)
+                if (i > 1 && j > 1 && c1 == s2[j - 2] && s1[i - 2] == c2) {
+                    val trans = prevPrev[j - 2] + 1
+                    if (trans < v) v = trans
                 }
-                d[i][j] = minVal
+                curr[j] = v
+                if (v < rowMin) rowMin = v
             }
+            if (rowMin > maxDist) {
+                return maxDist + 1
+            }
+            val tmp = prevPrev
+            prevPrev = prev
+            prev = curr
+            curr = tmp
         }
-        return d[len1][len2]
+        return prev[len2]
     }
 
     /**
@@ -978,7 +1025,7 @@ class SmartCorrectionEngine(private val context: Context) {
         }
 
         val maxDist = if (typed.length <= 5) 1 else 2
-        val dist = damerauLevenshtein(typed, cand)
+        val dist = damerauLevenshteinBounded(typed, cand, maxDist)
         if (dist > maxDist) return false
         if (dist == 2 && !isCommonWord(cand)) {
             return false
@@ -1001,8 +1048,8 @@ class SmartCorrectionEngine(private val context: Context) {
         }
 
         val dict = when (lang) {
-            "en" -> englishWords + customWords
-            else -> indonesianWords + customWords
+            "en" -> cachedEnglishDict
+            else -> cachedIndonesianDict
         }
         val bestTypo = collectTypoCandidates(typed, lang, dict, onlyDist1Common = false).firstOrNull()
             ?: return null

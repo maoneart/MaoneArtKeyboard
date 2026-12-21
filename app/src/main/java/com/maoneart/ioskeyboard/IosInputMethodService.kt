@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.ExtractEditText
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -51,6 +52,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 class IosInputMethodService : InputMethodService() {
 
@@ -89,6 +92,8 @@ class IosInputMethodService : InputMethodService() {
     private val translatePanelBuffer = StringBuilder()
     private var translateCursorPosition = 0
     private val composingWord = StringBuilder()
+    private var lastFinishedWord: String = ""
+    private val suggestionGeneration = AtomicInteger(0)
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var suggestionRunnable: Runnable? = null
@@ -617,7 +622,9 @@ class IosInputMethodService : InputMethodService() {
         super.onStartInputView(info, restarting)
         try {
             audioHaptic.activeRootView = rootView
+            audioHaptic.refreshAudioState()
             composingWord.clear()
+            lastFinishedWord = ""
             lastCommittedChar = '\u0000'
             layoutEngine.resetTrackpadState()
             layoutEngine.resetAllPressedStates()
@@ -707,6 +714,7 @@ class IosInputMethodService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         try {
+            audioHaptic.refreshAudioState()
             // Ensure Android 10+ clipboard is captured the exact moment IME window is shown & focused
             if (!isTerminalOrRawInput()) {
                 clipboardManager.fetchCurrentClip()
@@ -749,10 +757,22 @@ class IosInputMethodService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (isTerminalOrRawInput()) return
-        val isSingleForwardStep = (newSelStart == newSelEnd && (newSelStart - oldSelStart) == 1 && composingWord.isNotEmpty())
-        // Reset composingWord only when cursor jumps, selects range, or resets to 0
-        if ((newSelStart == 0 && newSelEnd == 0) || newSelStart != newSelEnd || Math.abs(newSelStart - oldSelStart) > 1) {
+        val now = System.currentTimeMillis()
+        val delta = newSelStart - oldSelStart
+        val isRecentTypingForward = (now - lastKeyTypingTime < 180L) &&
+            newSelStart == newSelEnd &&
+            delta in 1..4 &&
+            composingWord.isNotEmpty()
+        if (isRecentTypingForward) {
+            // Fast two-thumb typing often batches 2-4 characters into one onUpdateSelection callback:
+            // never clear composingWord or fire synchronous getTextBeforeCursor IPC during active typing!
+            return
+        }
+        val isSingleForwardStep = (newSelStart == newSelEnd && delta == 1 && composingWord.isNotEmpty())
+        // Reset composingWord only when cursor genuinely jumps, selects range, or resets to 0
+        if ((newSelStart == 0 && newSelEnd == 0) || newSelStart != newSelEnd || Math.abs(delta) > 1) {
             composingWord.clear()
+            lastFinishedWord = ""
             lastCommittedChar = '\u0000'
             updateSuggestions(immediate = false)
         }
@@ -1715,8 +1735,16 @@ class IosInputMethodService : InputMethodService() {
 
     private fun handleKeyAction(action: String) {
         try {
-            audioHaptic.playClickSound()
-            audioHaptic.triggerHapticFeedback()
+            val soundEffect = when (action) {
+                " " -> AudioManager.FX_KEYPRESS_SPACEBAR
+                "ACTION_BACKSPACE" -> AudioManager.FX_KEYPRESS_DELETE
+                "ACTION_RETURN", "ACTION_SHIFT", "ACTION_SYMBOLS", "ACTION_ABC",
+                "ACTION_EMOJI", "ACTION_NUMPAD", "ACTION_MORE_SYMBOLS" -> AudioManager.FX_KEYPRESS_RETURN
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            audioHaptic.playClickSound(effectType = soundEffect)
+            // View touch listeners in KeyboardLayout / QuickPathContainerLayout already fired 0ms KEYBOARD_TAP
+            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
 
             if (isEmojiSearchMode) {
                 when (action) {
@@ -2201,52 +2229,56 @@ class IosInputMethodService : InputMethodService() {
 
     private fun handleSpace() {
         try {
+            lastKeyTypingTime = System.currentTimeMillis()
             if (isTerminalOrRawInput()) {
                 currentInputConnection?.commitText(" ", 1)
                 composingWord.clear()
-                updateSuggestions()
+                lastFinishedWord = ""
+                updateSuggestions(immediate = false)
                 return
             }
 
-            // 0. Smart Punctuation on Space (e.g. "->" -> "➔ ", "--" -> "— ", "1/2" -> "½ ")
-            if (prefs.isSmartPunctuationEnabled) {
-                val textBeforeForSpace = if (isTranslatePanelOpen) {
-                    val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
-                    if (pos > 0) translatePanelBuffer.substring(0, pos) else ""
-                } else {
-                    currentInputConnection?.getTextBeforeCursor(12, 0)?.toString() ?: ""
-                }
+            // Single Binder IPC read per spacebar press (reused across smart punctuation, auto-correct, double-space & auto-cap)
+            val ic = currentInputConnection
+            val textBeforeCursor = if (isTranslatePanelOpen) {
+                val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
+                if (pos > 0) translatePanelBuffer.substring(0, pos) else ""
+            } else {
+                ic?.getTextBeforeCursor(64, 0)?.toString() ?: composingWord.toString()
+            }
 
+            // 0. Smart Punctuation on Space (e.g. "->" -> "⟶ ", "--" -> "— ", "1/2" -> "½ ")
+            if (prefs.isSmartPunctuationEnabled && textBeforeCursor.isNotEmpty()) {
                 val spaceReplacement: Pair<Int, String>? = when {
-                    textBeforeForSpace.endsWith("<->") -> Pair(3, "⟷ ")
-                    textBeforeForSpace.endsWith("<=>") -> Pair(3, "⇔ ")
-                    textBeforeForSpace.endsWith("-->") -> Pair(3, "⟶ ")
-                    textBeforeForSpace.endsWith("->") -> Pair(2, "⟶ ")
-                    textBeforeForSpace.endsWith("- >") -> Pair(3, "⟶ ")
-                    textBeforeForSpace.endsWith("==>") -> Pair(3, "⇒ ")
-                    textBeforeForSpace.endsWith("=>") -> Pair(2, "⇒ ")
-                    textBeforeForSpace.endsWith("= >") -> Pair(3, "⇒ ")
-                    textBeforeForSpace.endsWith("<--") -> Pair(3, "⟵ ")
-                    textBeforeForSpace.endsWith("<-") -> Pair(2, "⟵ ")
-                    textBeforeForSpace.endsWith("< -") -> Pair(3, "⟵ ")
-                    textBeforeForSpace.endsWith("<==") -> Pair(3, "⇐ ")
-                    textBeforeForSpace.endsWith("<=") -> Pair(2, "≤ ")
-                    textBeforeForSpace.endsWith("!=") -> Pair(2, "≠ ")
-                    textBeforeForSpace.endsWith(">=") -> Pair(2, "≥ ")
-                    textBeforeForSpace.endsWith("+-") -> Pair(2, "± ")
-                    textBeforeForSpace.endsWith("--") -> Pair(2, "— ")
-                    textBeforeForSpace.endsWith("...") -> Pair(3, "… ")
-                    textBeforeForSpace.endsWith("1/2") -> Pair(3, "½ ")
-                    textBeforeForSpace.endsWith("1/4") -> Pair(3, "¼ ")
-                    textBeforeForSpace.endsWith("3/4") -> Pair(3, "¾ ")
-                    textBeforeForSpace.endsWith("1/3") -> Pair(3, "⅓ ")
-                    textBeforeForSpace.endsWith("2/3") -> Pair(3, "⅔ ")
-                    textBeforeForSpace.endsWith("(.)") -> Pair(3, "• ")
-                    textBeforeForSpace.endsWith("(*)") -> Pair(3, "• ")
-                    textBeforeForSpace.endsWith("(c)", true) -> Pair(3, "© ")
-                    textBeforeForSpace.endsWith("(r)", true) -> Pair(3, "® ")
-                    textBeforeForSpace.endsWith("(tm)", true) -> Pair(4, "™ ")
-                    textBeforeForSpace.endsWith("(p)", true) -> Pair(3, "℗ ")
+                    textBeforeCursor.endsWith("<->") -> Pair(3, "⟷ ")
+                    textBeforeCursor.endsWith("<=>") -> Pair(3, "⇔ ")
+                    textBeforeCursor.endsWith("-->") -> Pair(3, "⟶ ")
+                    textBeforeCursor.endsWith("->") -> Pair(2, "⟶ ")
+                    textBeforeCursor.endsWith("- >") -> Pair(3, "⟶ ")
+                    textBeforeCursor.endsWith("==>") -> Pair(3, "⇒ ")
+                    textBeforeCursor.endsWith("=>") -> Pair(2, "⇒ ")
+                    textBeforeCursor.endsWith("= >") -> Pair(3, "⇒ ")
+                    textBeforeCursor.endsWith("<--") -> Pair(3, "⟵ ")
+                    textBeforeCursor.endsWith("<-") -> Pair(2, "⟵ ")
+                    textBeforeCursor.endsWith("< -") -> Pair(3, "⟵ ")
+                    textBeforeCursor.endsWith("<==") -> Pair(3, "⇐ ")
+                    textBeforeCursor.endsWith("<=") -> Pair(2, "≤ ")
+                    textBeforeCursor.endsWith("!=") -> Pair(2, "≠ ")
+                    textBeforeCursor.endsWith(">=") -> Pair(2, "≥ ")
+                    textBeforeCursor.endsWith("+-") -> Pair(2, "± ")
+                    textBeforeCursor.endsWith("--") -> Pair(2, "— ")
+                    textBeforeCursor.endsWith("...") -> Pair(3, "… ")
+                    textBeforeCursor.endsWith("1/2") -> Pair(3, "½ ")
+                    textBeforeCursor.endsWith("1/4") -> Pair(3, "¼ ")
+                    textBeforeCursor.endsWith("3/4") -> Pair(3, "¾ ")
+                    textBeforeCursor.endsWith("1/3") -> Pair(3, "⅓ ")
+                    textBeforeCursor.endsWith("2/3") -> Pair(3, "⅔ ")
+                    textBeforeCursor.endsWith("(.)") -> Pair(3, "• ")
+                    textBeforeCursor.endsWith("(*)") -> Pair(3, "• ")
+                    textBeforeCursor.endsWith("(c)", true) -> Pair(3, "© ")
+                    textBeforeCursor.endsWith("(r)", true) -> Pair(3, "® ")
+                    textBeforeCursor.endsWith("(tm)", true) -> Pair(4, "™ ")
+                    textBeforeCursor.endsWith("(p)", true) -> Pair(3, "℗ ")
                     else -> null
                 }
 
@@ -2257,7 +2289,11 @@ class IosInputMethodService : InputMethodService() {
                 }
             }
 
-            val (activeWord, _) = getTypingContext()
+            val (activeWord, _) = if (textBeforeCursor.isNotEmpty()) {
+                extractWordsFromContext(textBeforeCursor)
+            } else {
+                Pair(composingWord.toString(), "")
+            }
 
             // 1. Apple Text Replacement on Space (e.g. "otw" -> "On the way")
             if (activeWord.isNotEmpty()) {
@@ -2274,38 +2310,42 @@ class IosInputMethodService : InputMethodService() {
                         translateCursorPosition += replacement.length + 1
                         updateTranslateInputBoxVisual()
                     } else {
-                        currentInputConnection?.let { ic ->
-                            ic.beginBatchEdit()
+                        ic?.let { conn ->
+                            conn.beginBatchEdit()
                             try {
-                                ic.deleteSurroundingText(len, 0)
-                                ic.commitText("$replacement ", 1)
+                                conn.deleteSurroundingText(len, 0)
+                                conn.commitText("$replacement ", 1)
                             } finally {
-                                ic.endBatchEdit()
+                                conn.endBatchEdit()
                             }
                         }
                     }
                     correctionEngine.recordWordUsage(replacement, 2, forceLearn = true)
+                    lastFinishedWord = replacement
                     composingWord.clear()
                     lastCommittedChar = ' '
-                    updateSuggestions()
+                    updateSuggestions(immediate = false)
                     updateAutoCapitalization()
                     return
                 }
             }
 
             // 2. Apple Auto-Correction on Spacebar (synchronous & race-free against 20ms UI debounce)
-            val isMidWordCursor = if (!isTranslatePanelOpen && activeWord.isNotEmpty()) {
-                val afterCh = currentInputConnection?.getTextAfterCursor(1, 0)?.firstOrNull()
-                afterCh != null && isWordChar(afterCh)
-            } else false
             val hasInternalCaseOrDigit = activeWord.any { it.isDigit() } || activeWord.drop(1).any { it.isUpperCase() }
             if (FancyFontManager.currentStyle == FancyFontManager.FancyStyle.NORMAL &&
                 prefs.isAutoCorrectEnabled &&
                 activeWord.length >= 3 &&
-                !isMidWordCursor &&
                 !hasInternalCaseOrDigit
             ) {
-                val bestCorrection = correctionEngine.getBestAutoCorrection(activeWord, prefs.activeLanguage)
+                val isMidWordCursor = if (!isTranslatePanelOpen) {
+                    val afterCh = ic?.getTextAfterCursor(1, 0)?.firstOrNull()
+                    afterCh != null && isWordChar(afterCh)
+                } else false
+
+                val bestCorrection = if (!isMidWordCursor) {
+                    correctionEngine.getBestAutoCorrection(activeWord, prefs.activeLanguage)
+                } else null
+
                 if (bestCorrection != null && !bestCorrection.equals(activeWord, ignoreCase = true)) {
                     val formattedTarget = formatCandidateCase(bestCorrection, activeWord)
                     val len = activeWord.length
@@ -2319,21 +2359,21 @@ class IosInputMethodService : InputMethodService() {
                         translateCursorPosition += formattedTarget.length + 1
                         updateTranslateInputBoxVisual()
                     } else {
-                        currentInputConnection?.let { ic ->
-                            ic.beginBatchEdit()
+                        ic?.let { conn ->
+                            conn.beginBatchEdit()
                             try {
-                                ic.deleteSurroundingText(len, 0)
-                                ic.commitText("$formattedTarget ", 1)
+                                conn.deleteSurroundingText(len, 0)
+                                conn.commitText("$formattedTarget ", 1)
                             } finally {
-                                ic.endBatchEdit()
+                                conn.endBatchEdit()
                             }
                         }
                     }
                     correctionEngine.recordWordUsage(bestCorrection, 2, forceLearn = true)
+                    lastFinishedWord = bestCorrection
                     composingWord.clear()
                     lastCommittedChar = ' '
-                    updateSuggestions()
-                    updateAutoCapitalization()
+                    updateSuggestions(immediate = false)
                     return
                 }
             }
@@ -2341,14 +2381,12 @@ class IosInputMethodService : InputMethodService() {
             if (activeWord.length >= 2) {
                 correctionEngine.recordWordUsage(activeWord, 1)
             }
+            if (activeWord.isNotEmpty()) {
+                lastFinishedWord = activeWord
+            }
             lastCommittedChar = ' '
 
-            val preSpaceText = if (isTranslatePanelOpen) {
-                val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
-                if (pos > 0) translatePanelBuffer.substring(0, pos) else ""
-            } else {
-                currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: ""
-            }
+            val preSpaceText = textBeforeCursor
             val isSentenceEndingBeforeSpace = preSpaceText.isNotEmpty() && (
                 preSpaceText.endsWith(".") || preSpaceText.endsWith("?") ||
                 preSpaceText.endsWith("!") || preSpaceText.endsWith("…") ||
@@ -2358,6 +2396,10 @@ class IosInputMethodService : InputMethodService() {
                 preSpaceText.endsWith(".)") || preSpaceText.endsWith("?)") ||
                 preSpaceText.endsWith("!)")
             )
+
+            val isCapWords = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_CAP_WORDS) != 0
+            val shouldCapAfterSpace = !isCapsLock && prefs.isAutoCapitalizationEnabled &&
+                (isSentenceEndingBeforeSpace || isCapWords || preSpaceText.isBlank() || preSpaceText.endsWith("\n") || preSpaceText.endsWith("\r"))
 
             if (isTranslatePanelOpen) {
                 val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
@@ -2373,50 +2415,50 @@ class IosInputMethodService : InputMethodService() {
                         layoutEngine.updateShiftState(true)
                         layoutEngine.updateShiftButtonVisual(true, false, isDarkMode(), prefs.themeMode)
                     }
-                    updateSuggestions()
+                    updateSuggestions(immediate = false)
                     return
                 }
                 lastSpacePressTime = now
                 translatePanelBuffer.insert(pos, " ")
                 translateCursorPosition = pos + 1
                 updateTranslateInputBoxVisual()
-                if (isSentenceEndingBeforeSpace && !isCapsLock && prefs.isAutoCapitalizationEnabled) {
-                    isShifted = true
-                    layoutEngine.updateShiftState(true)
-                    layoutEngine.updateShiftButtonVisual(true, false, isDarkMode(), prefs.themeMode)
-                } else {
-                    updateAutoCapitalization()
+                if (isShifted != shouldCapAfterSpace && !isCapsLock) {
+                    isShifted = shouldCapAfterSpace
+                    layoutEngine.updateShiftState(isShifted)
+                    layoutEngine.updateShiftButtonVisual(isShifted, false, isDarkMode(), prefs.themeMode)
                 }
-                updateSuggestions()
+                updateSuggestions(immediate = false)
                 return
             }
 
             val now = System.currentTimeMillis()
-            val textBefore = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString()
-            if (prefs.isDoubleSpacePeriodEnabled && (now - lastSpacePressTime < 500) && composingWord.isEmpty() && textBefore != null && textBefore.endsWith(" ") && !textBefore.endsWith(". ")) {
-                currentInputConnection?.deleteSurroundingText(1, 0)
-                currentInputConnection?.commitText(". ", 1)
+            if (prefs.isDoubleSpacePeriodEnabled && (now - lastSpacePressTime < 500) && composingWord.isEmpty() && textBeforeCursor.endsWith(" ") && !textBeforeCursor.endsWith(". ")) {
+                ic?.beginBatchEdit()
+                try {
+                    ic?.deleteSurroundingText(1, 0)
+                    ic?.commitText(". ", 1)
+                } finally {
+                    ic?.endBatchEdit()
+                }
                 lastSpacePressTime = 0
                 if (!isCapsLock && prefs.isAutoCapitalizationEnabled) {
                     isShifted = true
                     layoutEngine.updateShiftState(true)
                     layoutEngine.updateShiftButtonVisual(true, false, isDarkMode(), prefs.themeMode)
                 }
-                updateSuggestions()
+                updateSuggestions(immediate = false)
                 return
             }
 
             lastSpacePressTime = now
-            currentInputConnection?.commitText(" ", 1)
+            ic?.commitText(" ", 1)
             composingWord.clear()
-            if (isSentenceEndingBeforeSpace && !isCapsLock && prefs.isAutoCapitalizationEnabled) {
-                isShifted = true
-                layoutEngine.updateShiftState(true)
-                layoutEngine.updateShiftButtonVisual(true, false, isDarkMode(), prefs.themeMode)
-            } else {
-                updateAutoCapitalization()
+            if (!isCapsLock && isShifted != shouldCapAfterSpace) {
+                isShifted = shouldCapAfterSpace
+                layoutEngine.updateShiftState(isShifted)
+                layoutEngine.updateShiftButtonVisual(isShifted, false, isDarkMode(), prefs.themeMode)
             }
-            updateSuggestions()
+            updateSuggestions(immediate = false)
         } catch (_: Throwable) {}
     }
 
@@ -2733,19 +2775,25 @@ class IosInputMethodService : InputMethodService() {
                 return
             }
 
-            val (beforeWord, previousWord) = getTypingContext()
-            val midWordSuffix = if (!isTranslatePanelOpen && !isTerminalOrRawInput() && beforeWord.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            // Fast-path during active rapid burst typing: avoid synchronous Binder IPC stalls on UI thread
+            val isFastLocalBurst = !isTranslatePanelOpen &&
+                composingWord.length >= 2 &&
+                (now - lastKeyTypingTime < 140L)
+
+            val (beforeWord, previousWord) = if (isFastLocalBurst) {
+                Pair(composingWord.toString(), lastFinishedWord)
+            } else {
+                getTypingContext()
+            }
+
+            val midWordSuffix = if (!isFastLocalBurst && !isTranslatePanelOpen && !isTerminalOrRawInput() && beforeWord.isNotEmpty()) {
                 val afterChars = currentInputConnection?.getTextAfterCursor(32, 0)?.toString() ?: ""
                 if (afterChars.isNotEmpty() && isWordChar(afterChars[0])) {
                     afterChars.takeWhile { isWordChar(it) }
                 } else ""
             } else ""
             val currentWord = beforeWord + midWordSuffix
-
-            val nextChars = if (currentWord.isNotEmpty()) {
-                correctionEngine.predictNextCharacters(currentWord, prefs.activeLanguage)
-            } else emptySet()
-            layoutEngine.updatePredictedNextChars(nextChars)
 
             // 0A. Instant In-Keyboard Math Calculator (zero-IPC unless digits/math operators are involved)
             val mightBeMath = prefs.isCalculatorEnabled && (
@@ -2766,6 +2814,7 @@ class IosInputMethodService : InputMethodService() {
             } else null
 
             if (mathExprCandidate != null) {
+                suggestionGeneration.incrementAndGet()
                 candidate1?.text = "🧮 = ${mathExprCandidate.second}"
                 candidate2?.text = "🧮 = ${mathExprCandidate.first}"
                 candidate3?.text = currentWord
@@ -2775,112 +2824,131 @@ class IosInputMethodService : InputMethodService() {
             // 0B. Gboard-style Recent Screenshot Pill when input is empty & fresh screenshot exists
             val freshScreenshot = if (currentWord.isEmpty() && !isTerminalOrRawInput()) clipboardManager.getRecentScreenshot() else null
             if (freshScreenshot != null) {
+                suggestionGeneration.incrementAndGet()
                 candidate1?.text = "📸 Screenshot Baru"
                 candidate2?.text = "📸 Kirim Screenshot"
                 candidate3?.text = "✕"
                 return
             }
 
-            // 0C. iOS 18 Smart Paste / OTP Autofill Pill when input is empty or at word boundary & fresh clip exists
+            val lang = prefs.activeLanguage
+            val shouldCapNext = currentWord.isEmpty() && (isShifted || (!isFastLocalBurst && shouldAutoCapitalize()))
             val freshClip = if (currentWord.isEmpty()) clipboardManager.getRecentFreshClip() else null
-            if (!freshClip.isNullOrEmpty()) {
-                val cleanSingleLine = freshClip.replace("\n", " ").trim()
-                val shortLabel = if (cleanSingleLine.length > 18) cleanSingleLine.take(18) + "…" else cleanSingleLine
-                val nextSuggs = if (previousWord.isNotEmpty()) {
-                    correctionEngine.getNextWordPredictions(previousWord, prefs.activeLanguage)
-                } else {
-                    correctionEngine.getSuggestions("", prefs.activeLanguage)
-                }
-                candidate1?.text = nextSuggs.getOrNull(0) ?: ""
-                candidate2?.text = "📋 $shortLabel"
-                candidate3?.text = nextSuggs.getOrNull(1) ?: ""
-                return
-            }
+            val gen = suggestionGeneration.incrementAndGet()
 
-            val suggestions = if (currentWord.isNotEmpty()) {
-                // Periksa apakah kata yang sedang diketik cocok dengan singkatan Text Replacement
-                val shortcutMatch = textReplacementManager.getReplacement(currentWord)
-                val rawSuggs = correctionEngine.getSuggestions(currentWord, prefs.activeLanguage)
-                if (shortcutMatch != null) {
-                    val list = mutableListOf<String>()
-                    list.add("⚡ $shortcutMatch")
-                    list.addAll(rawSuggs.filter { !it.equals(shortcutMatch, ignoreCase = true) })
-                    list
-                } else {
-                    rawSuggs
-                }
-            } else if (previousWord.isNotEmpty()) {
-                // User pressed space: continuous predictive typing ("Nulis Otomatis")
-                correctionEngine.getNextWordPredictions(previousWord, prefs.activeLanguage)
-            } else {
-                correctionEngine.getSuggestions("", prefs.activeLanguage)
-            }
+            // Offload heavy KBBI prefix search, Typo Buster Damerau-Levenshtein & emoji prediction off UI thread
+            // so the 120 FPS touch & typing loop is NEVER stalled by dictionary lookup.
+            serviceScope.launch(Dispatchers.Default) {
+                try {
+                    if (gen != suggestionGeneration.get()) return@launch
 
-            if (suggestions.isEmpty()) {
-                candidate1?.text = ""
-                candidate2?.text = ""
-                candidate3?.text = ""
-                return
-            }
+                    val nextChars = if (currentWord.isNotEmpty()) {
+                        correctionEngine.predictNextCharacters(currentWord, lang)
+                    } else emptySet()
 
-            val refWord = if (currentWord.isNotEmpty()) currentWord else ""
-            val shouldCapNext = currentWord.isEmpty() && shouldAutoCapitalize()
+                    if (!freshClip.isNullOrEmpty()) {
+                        val cleanSingleLine = freshClip.replace("\n", " ").trim()
+                        val shortLabel = if (cleanSingleLine.length > 18) cleanSingleLine.take(18) + "…" else cleanSingleLine
+                        val nextSuggs = if (previousWord.isNotEmpty()) {
+                            correctionEngine.getNextWordPredictions(previousWord, lang)
+                        } else {
+                            correctionEngine.getSuggestions("", lang)
+                        }
+                        val c1 = nextSuggs.getOrNull(0) ?: ""
+                        val c2 = "📋 $shortLabel"
+                        val c3 = nextSuggs.getOrNull(1) ?: ""
+                        withContext(Dispatchers.Main) {
+                            if (gen == suggestionGeneration.get()) {
+                                layoutEngine.updatePredictedNextChars(nextChars)
+                                candidate1?.text = c1
+                                candidate2?.text = c2
+                                candidate3?.text = c3
+                            }
+                        }
+                        return@launch
+                    }
 
-            // Contextual Emoji Prediction Engine:
-            val contextualEmojis = com.maoneart.ioskeyboard.emoji.EmojiSearchEngine.getContextualEmojis(
-                if (currentWord.isNotEmpty()) currentWord else previousWord
-            )
+                    val suggestions = if (currentWord.isNotEmpty()) {
+                        val shortcutMatch = textReplacementManager.getReplacement(currentWord)
+                        val rawSuggs = correctionEngine.getSuggestions(currentWord, lang)
+                        if (shortcutMatch != null) {
+                            val list = mutableListOf<String>()
+                            list.add("⚡ $shortcutMatch")
+                            list.addAll(rawSuggs.filter { !it.equals(shortcutMatch, ignoreCase = true) })
+                            list
+                        } else {
+                            rawSuggs
+                        }
+                    } else if (previousWord.isNotEmpty()) {
+                        correctionEngine.getNextWordPredictions(previousWord, lang)
+                    } else {
+                        correctionEngine.getSuggestions("", lang)
+                    }
 
-            if (contextualEmojis.isNotEmpty()) {
-                val emo = contextualEmojis[0]
-                candidate3?.text = emo
-                if (suggestions.isNotEmpty()) {
-                    candidate2?.text = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
-                }
-                if (suggestions.size >= 2) {
-                    candidate1?.text = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
-                } else if (suggestions.size == 1) {
-                    candidate1?.text = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
-                }
-                return
-            }
+                    if (gen != suggestionGeneration.get()) return@launch
 
-            if (currentWord.isNotEmpty() && !correctionEngine.isKnownWord(currentWord, prefs.activeLanguage)) {
-                val top = suggestions.firstOrNull() ?: currentWord
-                val topClean = top.removePrefix("⚡ ").removePrefix("✦ ").trim()
-                val isTopShortcut = top.startsWith("⚡ ")
-                val isTopRelevant = isTopShortcut ||
-                    topClean.equals(currentWord, ignoreCase = true) ||
-                    topClean.startsWith(currentWord, ignoreCase = true) ||
-                    correctionEngine.isCorrectionMatch(currentWord, topClean, prefs.activeLanguage)
+                    var out1 = ""
+                    var out2 = ""
+                    var out3 = ""
 
-                if (isTopRelevant && !topClean.equals(currentWord, ignoreCase = true)) {
-                    candidate1?.text = currentWord
-                    candidate2?.text = formatCandidateCase(top, refWord, shouldCapNext)
-                    val third = suggestions.drop(1).firstOrNull { !it.equals(currentWord, ignoreCase = true) }
-                    candidate3?.text = if (third != null) formatCandidateCase(third, refWord, shouldCapNext) else ""
-                } else {
-                    candidate2?.text = currentWord
-                    val alt1 = suggestions.firstOrNull { !it.equals(currentWord, ignoreCase = true) }
-                    val alt2 = suggestions.drop(1).firstOrNull { !it.equals(currentWord, ignoreCase = true) && !it.equals(alt1, ignoreCase = true) }
-                    candidate1?.text = if (alt1 != null) formatCandidateCase(alt1, refWord, shouldCapNext) else ""
-                    candidate3?.text = if (alt2 != null) formatCandidateCase(alt2, refWord, shouldCapNext) else ""
-                }
-                return
-            }
+                    if (suggestions.isNotEmpty()) {
+                        val refWord = if (currentWord.isNotEmpty()) currentWord else ""
+                        val contextualEmojis = com.maoneart.ioskeyboard.emoji.EmojiSearchEngine.getContextualEmojis(
+                            if (currentWord.isNotEmpty()) currentWord else previousWord
+                        )
 
-            if (suggestions.size == 1) {
-                candidate1?.text = ""
-                candidate2?.text = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
-                candidate3?.text = ""
-            } else if (suggestions.size == 2) {
-                candidate1?.text = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
-                candidate2?.text = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
-                candidate3?.text = ""
-            } else {
-                candidate1?.text = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
-                candidate2?.text = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
-                candidate3?.text = formatCandidateCase(suggestions[2], refWord, shouldCapNext)
+                        if (contextualEmojis.isNotEmpty()) {
+                            out3 = contextualEmojis[0]
+                            if (suggestions.isNotEmpty()) {
+                                out2 = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
+                            }
+                            if (suggestions.size >= 2) {
+                                out1 = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
+                            } else if (suggestions.size == 1) {
+                                out1 = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
+                            }
+                        } else if (currentWord.isNotEmpty() && !correctionEngine.isKnownWord(currentWord, lang)) {
+                            val top = suggestions.firstOrNull() ?: currentWord
+                            val topClean = top.removePrefix("⚡ ").removePrefix("✦ ").trim()
+                            val isTopShortcut = top.startsWith("⚡ ")
+                            val isTopRelevant = isTopShortcut ||
+                                topClean.equals(currentWord, ignoreCase = true) ||
+                                topClean.startsWith(currentWord, ignoreCase = true) ||
+                                correctionEngine.isCorrectionMatch(currentWord, topClean, lang)
+
+                            if (isTopRelevant && !topClean.equals(currentWord, ignoreCase = true)) {
+                                out1 = currentWord
+                                out2 = formatCandidateCase(top, refWord, shouldCapNext)
+                                val third = suggestions.drop(1).firstOrNull { !it.equals(currentWord, ignoreCase = true) }
+                                out3 = if (third != null) formatCandidateCase(third, refWord, shouldCapNext) else ""
+                            } else {
+                                out2 = currentWord
+                                val alt1 = suggestions.firstOrNull { !it.equals(currentWord, ignoreCase = true) }
+                                val alt2 = suggestions.drop(1).firstOrNull { !it.equals(currentWord, ignoreCase = true) && !it.equals(alt1, ignoreCase = true) }
+                                out1 = if (alt1 != null) formatCandidateCase(alt1, refWord, shouldCapNext) else ""
+                                out3 = if (alt2 != null) formatCandidateCase(alt2, refWord, shouldCapNext) else ""
+                            }
+                        } else if (suggestions.size == 1) {
+                            out2 = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
+                        } else if (suggestions.size == 2) {
+                            out1 = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
+                            out2 = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
+                        } else {
+                            out1 = formatCandidateCase(suggestions[1], refWord, shouldCapNext)
+                            out2 = formatCandidateCase(suggestions[0], refWord, shouldCapNext)
+                            out3 = formatCandidateCase(suggestions[2], refWord, shouldCapNext)
+                        }
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        if (gen == suggestionGeneration.get()) {
+                            layoutEngine.updatePredictedNextChars(nextChars)
+                            candidate1?.text = out1
+                            candidate2?.text = out2
+                            candidate3?.text = out3
+                        }
+                    }
+                } catch (_: Throwable) {}
             }
         } catch (_: Throwable) {}
     }

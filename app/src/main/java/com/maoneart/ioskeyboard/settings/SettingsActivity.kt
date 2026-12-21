@@ -175,15 +175,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 try {
-                    val ms = prefs.hapticStrength.toLong()
-                    @Suppress("DEPRECATION")
-                    val vib = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val amp = ((ms.toFloat() / 100f) * 255).toInt().coerceIn(90, 255)
-                        vib?.vibrate(VibrationEffect.createOneShot(ms, amp))
-                    } else {
-                        vib?.vibrate(ms)
-                    }
+                    audioPreview.previewHapticFeedback(seekBar)
                 } catch (_: Throwable) {}
             }
         })
