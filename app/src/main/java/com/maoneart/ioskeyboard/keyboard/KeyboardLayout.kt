@@ -1369,9 +1369,9 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#8E8E93")
         }
 
-        val symRowWeight = if (isNumberRowEnabled) 1.28f else 1.0f
-        val symRow3Weight = if (isNumberRowEnabled) 1.30f else 1.0f
-        // Total weight with number row ON = 1.28 + 1.28 + 1.30 + 1.0 = 4.86f (exact match with QWERTY 0.86 + 1 + 1 + 1 + 1 = 4.86f!)
+        val symRowWeight = if (isNumberRowEnabled) 1.43f else 1.0f
+        val symRow3Weight = 1.0f
+        // Total weight with number row ON = 1.43 + 1.43 + 1.0 + 1.0 = 4.86f (Row 3 Backspace & Row 4 Emoji/Space/Voice/Return match QWERTY 1.0/4.86f identically!)
         fun createSymbolRow(keys: List<String>): LinearLayout {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1446,7 +1446,6 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(specialKeyBg, isSpecial = true)
-            setPadding(0, 0, 0, 0)
             setImageResource(if (isAvengers) R.drawable.ic_avengers_backspace else R.drawable.ic_backspace)
             if (isAvengers) clearColorFilter() else setColorFilter(specialTextColor)
             isClickable = true
