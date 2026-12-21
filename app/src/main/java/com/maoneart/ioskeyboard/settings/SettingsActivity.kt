@@ -432,6 +432,7 @@ class SettingsActivity : AppCompatActivity() {
             "light" -> "iOS Light"
             "woody" -> "Woody (Sony Xperia) 🪵"
             "onepiece" -> "One Piece (Bajak Laut) 🏴‍☠️"
+            "avengers" -> "Avengers: Doomsday 🛡️"
             "photo" -> "Foto Kustom 🖼️"
             else -> "Otomatis"
         }
@@ -506,6 +507,7 @@ class SettingsActivity : AppCompatActivity() {
             "iOS Dark (Gelap)",
             "Woody (Sony Xperia Edition) 🪵",
             "One Piece (Bajak Laut) 🏴‍☠️",
+            "Avengers: Doomsday 🛡️",
             "Foto Kustom (Pilih dari Galeri) 🖼️"
         )
         val currentSelection = when (prefs.themeMode) {
@@ -513,7 +515,8 @@ class SettingsActivity : AppCompatActivity() {
             "dark" -> 2
             "woody" -> 3
             "onepiece" -> 4
-            "photo" -> 5
+            "avengers" -> 5
+            "photo" -> 6
             else -> 0
         }
 
@@ -521,7 +524,7 @@ class SettingsActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Pilih Tema Keyboard")
                 .setSingleChoiceItems(options, currentSelection) { dialog, which ->
-                    if (which == 5) {
+                    if (which == 6) {
                         dialog.dismiss()
                         if (CustomThemeManager.hasCustomPhoto(this)) {
                             prefs.themeMode = "photo"
@@ -537,6 +540,7 @@ class SettingsActivity : AppCompatActivity() {
                         2 -> "dark"
                         3 -> "woody"
                         4 -> "onepiece"
+                        5 -> "avengers"
                         else -> "auto"
                     }
                     updateThemeLabel()

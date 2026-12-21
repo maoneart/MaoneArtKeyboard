@@ -392,8 +392,15 @@ class KeyboardLayout(private val context: Context) {
             } else {
                 val isWoody = (themeMode == "woody")
                 val isOnePiece = (themeMode == "onepiece")
+                val isAvengers = (themeMode == "avengers")
                 val isPhoto = (themeMode == "photo")
-                val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
+                val normalColor = when {
+                    isAvengers -> Color.parseColor("#BFF5CE")
+                    isOnePiece -> Color.parseColor("#FFE082")
+                    isWoody -> Color.parseColor("#FFF3E0")
+                    isDark || isPhoto -> Color.WHITE
+                    else -> Color.BLACK
+                }
                 btn.setColorFilter(normalColor)
                 btn.animate()
                     .scaleX(1.0f)
@@ -424,9 +431,21 @@ class KeyboardLayout(private val context: Context) {
         shiftButtonRef?.let { btn ->
             val isWoody = (themeMode == "woody")
             val isOnePiece = (themeMode == "onepiece")
+            val isAvengers = (themeMode == "avengers")
             val isPhoto = (themeMode == "photo")
-            val activeColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
-            val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
+            val activeColor = when {
+                isAvengers -> Color.parseColor("#5EFF9E")
+                isOnePiece -> Color.parseColor("#FFD54F")
+                isWoody -> Color.parseColor("#FFA726")
+                else -> ContextCompat.getColor(context, R.color.ios_blue)
+            }
+            val normalColor = when {
+                isAvengers -> Color.parseColor("#BFF5CE")
+                isOnePiece -> Color.parseColor("#FFE082")
+                isWoody -> Color.parseColor("#FFF3E0")
+                isDark || isPhoto -> Color.WHITE
+                else -> Color.BLACK
+            }
             btn.setColorFilter(if (isShifted || isCapsLock) activeColor else normalColor)
         }
     }
@@ -436,19 +455,23 @@ class KeyboardLayout(private val context: Context) {
         val btn = returnButtonRef ?: return
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
         val specialKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_action
             isOnePiece -> R.drawable.key_bg_onepiece_special
             isWoody -> R.drawable.key_bg_woody_special
             isDark || isPhoto -> R.drawable.key_bg_special_dark
             else -> R.drawable.key_bg_special_light
         }
         val actionKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_action
             isOnePiece -> R.drawable.key_bg_onepiece_action
             isWoody -> R.drawable.key_bg_woody_action
             else -> R.drawable.key_bg_blue
         }
         val textColor = when {
+            isAvengers -> Color.parseColor("#C9FFD9")
             isOnePiece || isPhoto -> Color.WHITE
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
@@ -565,31 +588,37 @@ class KeyboardLayout(private val context: Context) {
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val keyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers
             isOnePiece -> R.drawable.key_bg_onepiece
             isWoody -> R.drawable.key_bg_woody
             isDark -> R.drawable.key_bg_ios_dark
             else -> R.drawable.key_bg_ios_light
         }
         val specialKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_special
             isOnePiece -> R.drawable.key_bg_onepiece_special
             isWoody -> R.drawable.key_bg_woody_special
             isDark -> R.drawable.key_bg_special_dark
             else -> R.drawable.key_bg_special_light
         }
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFF2D6")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val specialTextColor = when {
+            isAvengers -> Color.parseColor("#E3ECE7")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val secondaryTextColor = when {
+            isAvengers -> Color.parseColor("#9FDDB1")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#C4A587")
             isDark -> Color.parseColor("#98989D")
@@ -663,10 +692,16 @@ class KeyboardLayout(private val context: Context) {
         val btnShift = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = resolveKeyBg(specialKeyBg, isSpecial = true)
-            setImageResource(R.drawable.ic_shift)
-            val shiftActiveColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
-            setColorFilter(if (isShifted) shiftActiveColor else specialTextColor)
+            background = resolveKeyBg(if (isAvengers) R.drawable.key_bg_avengers_action else specialKeyBg, isSpecial = true)
+            setImageResource(if (isAvengers) R.drawable.ic_avengers_shift else R.drawable.ic_shift)
+            val shiftActiveColor = when {
+                isAvengers -> Color.parseColor("#5EFF9E")
+                isOnePiece -> Color.parseColor("#FFD54F")
+                isWoody -> Color.parseColor("#FFA726")
+                else -> ContextCompat.getColor(context, R.color.ios_blue)
+            }
+            val shiftIdleColor = if (isAvengers) Color.parseColor("#BFF5CE") else specialTextColor
+            setColorFilter(if (isShifted) shiftActiveColor else shiftIdleColor)
             isClickable = true
             isFocusable = false
             setupInstantTouch(this) { onKeyAction("ACTION_SHIFT") }
@@ -686,8 +721,8 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(specialKeyBg, isSpecial = true)
-            setImageResource(R.drawable.ic_backspace)
-            setColorFilter(specialTextColor)
+            setImageResource(if (isAvengers) R.drawable.ic_avengers_backspace else R.drawable.ic_backspace)
+            if (isAvengers) clearColorFilter() else setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
             setupRapidBackspaceTouch(
@@ -766,17 +801,21 @@ class KeyboardLayout(private val context: Context) {
         }
 
         // Space Button with Spacebar Trackpad Mode
-        val langLabel = if (isOnePiece) "" else (if (activeLanguage == "en") "space" else "spasi")
+        val langLabel = if (isOnePiece || isAvengers) "" else (if (activeLanguage == "en") "space" else "spasi")
         val spaceWeight = if (isLandscape) {
             2.5f
         } else {
-            if (isOnePiece) {
-                if (isDictationEnabled) 3.5f else 4.3f
+            if (isOnePiece || isAvengers) {
+                if (isDictationEnabled) 3.55f else 4.35f
             } else {
                 if (isDictationEnabled) 3.6f else 4.4f
             }
         }
-        val spaceKeyBg = if (isOnePiece) R.drawable.key_bg_onepiece_space else keyBg
+        val spaceKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_space
+            isOnePiece -> R.drawable.key_bg_onepiece_space
+            else -> keyBg
+        }
         val btnSpace = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
@@ -862,7 +901,9 @@ class KeyboardLayout(private val context: Context) {
             onSwipeCharDetected = onSwipeHaptic,
             onSwipeLiveUpdate = onSwipeLiveUpdate
         )
-        if (isOnePiece) {
+        if (isAvengers) {
+            container.setTrailColor(Color.parseColor("#992ECC71"))
+        } else if (isOnePiece) {
             container.setTrailColor(Color.parseColor("#99FFE082"))
         } else if (isWoody) {
             container.setTrailColor(Color.parseColor("#99FFA726"))
@@ -903,6 +944,7 @@ class KeyboardLayout(private val context: Context) {
     ) {
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val splitGapWeight = 1.35f
 
         fun newSplitRow(weight: Float = 1.0f): LinearLayout = LinearLayout(context).apply {
@@ -979,10 +1021,16 @@ class KeyboardLayout(private val context: Context) {
         val btnShift = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = resolveKeyBg(specialKeyBg, isSpecial = true)
-            setImageResource(R.drawable.ic_shift)
-            val shiftActiveColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
-            setColorFilter(if (isShifted) shiftActiveColor else specialTextColor)
+            background = resolveKeyBg(if (isAvengers) R.drawable.key_bg_avengers_action else specialKeyBg, isSpecial = true)
+            setImageResource(if (isAvengers) R.drawable.ic_avengers_shift else R.drawable.ic_shift)
+            val shiftActiveColor = when {
+                isAvengers -> Color.parseColor("#5EFF9E")
+                isOnePiece -> Color.parseColor("#FFD54F")
+                isWoody -> Color.parseColor("#FFA726")
+                else -> ContextCompat.getColor(context, R.color.ios_blue)
+            }
+            val shiftIdleColor = if (isAvengers) Color.parseColor("#BFF5CE") else specialTextColor
+            setColorFilter(if (isShifted) shiftActiveColor else shiftIdleColor)
             isClickable = true
             isFocusable = false
             setupInstantTouch(this) { onKeyAction("ACTION_SHIFT") }
@@ -1007,8 +1055,8 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.45f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(specialKeyBg, isSpecial = true)
-            setImageResource(R.drawable.ic_backspace)
-            setColorFilter(specialTextColor)
+            setImageResource(if (isAvengers) R.drawable.ic_avengers_backspace else R.drawable.ic_backspace)
+            if (isAvengers) clearColorFilter() else setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
             setupRapidBackspaceTouch(
@@ -1072,7 +1120,11 @@ class KeyboardLayout(private val context: Context) {
         r4.addView(btnComma)
 
         val langLabel = if (isOnePiece) "" else (if (activeLanguage == "en") "space" else "spasi")
-        val spaceKeyBg = if (isOnePiece) R.drawable.key_bg_onepiece_space else keyBg
+        val spaceKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_space_slim
+            isOnePiece -> R.drawable.key_bg_onepiece_space
+            else -> keyBg
+        }
         fun createSplitSpace(): TextView = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
@@ -1268,31 +1320,37 @@ class KeyboardLayout(private val context: Context) {
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val keyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers
             isOnePiece -> R.drawable.key_bg_onepiece
             isWoody -> R.drawable.key_bg_woody
             isDark -> R.drawable.key_bg_ios_dark
             else -> R.drawable.key_bg_ios_light
         }
         val specialKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_special
             isOnePiece -> R.drawable.key_bg_onepiece_special
             isWoody -> R.drawable.key_bg_woody_special
             isDark -> R.drawable.key_bg_special_dark
             else -> R.drawable.key_bg_special_light
         }
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFF2D6")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val specialTextColor = when {
+            isAvengers -> Color.parseColor("#E3ECE7")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val secondaryTextColor = when {
+            isAvengers -> Color.parseColor("#9FDDB1")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#C4A587")
             isDark -> Color.parseColor("#98989D")
@@ -1374,8 +1432,8 @@ class KeyboardLayout(private val context: Context) {
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setPadding(0, 0, 0, 0)
-            setImageResource(R.drawable.ic_backspace)
-            setColorFilter(specialTextColor)
+            setImageResource(if (isAvengers) R.drawable.ic_avengers_backspace else R.drawable.ic_backspace)
+            if (isAvengers) clearColorFilter() else setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
             setupRapidBackspaceTouch(this, onBackspace = { onKeyAction("ACTION_BACKSPACE") })
@@ -1453,8 +1511,12 @@ class KeyboardLayout(private val context: Context) {
                 if (isDictationEnabled) 3.6f else 4.4f
             }
         }
-        val symSpaceKeyBg = if (isOnePiece) R.drawable.key_bg_onepiece_space else keyBg
-        val symSpaceLabel = if (isOnePiece) "" else "spasi"
+        val symSpaceKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_space
+            isOnePiece -> R.drawable.key_bg_onepiece_space
+            else -> keyBg
+        }
+        val symSpaceLabel = if (isOnePiece || isAvengers) "" else "spasi"
         val btnSpace = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
@@ -1547,36 +1609,43 @@ class KeyboardLayout(private val context: Context) {
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val keyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers
             isOnePiece -> R.drawable.key_bg_onepiece
             isWoody -> R.drawable.key_bg_woody
             isDark -> R.drawable.key_bg_ios_dark
             else -> R.drawable.key_bg_ios_light
         }
         val specialKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_special
             isOnePiece -> R.drawable.key_bg_onepiece_special
             isWoody -> R.drawable.key_bg_woody_special
             isDark -> R.drawable.key_bg_special_dark
             else -> R.drawable.key_bg_special_light
         }
         val actionKeyBg = when {
+            isAvengers -> R.drawable.key_bg_avengers_action
             isOnePiece -> R.drawable.key_bg_onepiece_action
             isWoody -> R.drawable.key_bg_woody_action
             else -> R.drawable.key_bg_blue
         }
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFF2D6")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val specialTextColor = when {
+            isAvengers -> Color.parseColor("#E3ECE7")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val subColor = when {
+            isAvengers -> Color.parseColor("#9FDDB1")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#C4A587")
             isDark -> Color.parseColor("#98989D")
@@ -2601,19 +2670,23 @@ class KeyboardLayout(private val context: Context) {
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val cardBg = when {
+            isAvengers -> R.drawable.key_bg_avengers
             isOnePiece -> R.drawable.key_bg_onepiece
             isWoody -> R.drawable.key_bg_woody
             isDark -> R.drawable.key_bg_ios_dark
             else -> R.drawable.key_bg_ios_light
         }
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
         val subtextColor = when {
+            isAvengers -> Color.parseColor("#8CCCA0")
             isOnePiece -> Color.parseColor("#C4A587")
             isWoody -> Color.parseColor("#C4A587")
             isDark -> Color.parseColor("#98989D")
@@ -3139,6 +3212,12 @@ class KeyboardLayout(private val context: Context) {
             if (showHint) {
                 secondaryHint = secChar
                 when (currentThemeMode) {
+                    "avengers" -> setHintStyle(
+                        color = Color.parseColor("#B3BFF5CE"),
+                        padXDp = 6.0f,
+                        padYDp = 12.0f,
+                        shadowColor = Color.parseColor("#CC06140D")
+                    )
                     "onepiece" -> setHintStyle(
                         color = Color.parseColor("#E6FFE082"),
                         padXDp = 6.0f,
@@ -3185,6 +3264,9 @@ class KeyboardLayout(private val context: Context) {
                 if (isOnePiece) {
                     setTypeface(typeface, Typeface.BOLD)
                     setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#CC0A0502"))
+                } else if (currentThemeMode == "avengers") {
+                    setTypeface(typeface, Typeface.BOLD)
+                    setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#CC06140D"))
                 } else if (currentThemeMode == "photo") {
                     setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#B3000000"))
                 }
@@ -3241,8 +3323,15 @@ class KeyboardLayout(private val context: Context) {
         val stepDistanceY = dp(14).toFloat()
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
-        val normalTextColor = if (isOnePiece) Color.parseColor("#FFF2D6") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
+        val normalTextColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
+            isOnePiece -> Color.parseColor("#FFF2D6")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark || isPhoto -> Color.WHITE
+            else -> Color.BLACK
+        }
 
         fun restoreLetterKeyText() {
             for ((tv, baseChar) in letterKeyViews) {
@@ -5118,19 +5207,23 @@ class KeyboardLayout(private val context: Context) {
     ): View {
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark || isPhoto -> Color.WHITE
             else -> Color.parseColor("#111827")
         }
         val subColor = when {
+            isAvengers -> Color.parseColor("#8CCCA0")
             isOnePiece || isWoody -> Color.parseColor("#D7B48A")
             isDark || isPhoto -> Color.parseColor("#AEAEB2")
             else -> Color.parseColor("#636366")
         }
         val cardBg = when {
+            isAvengers -> Color.parseColor("#CC0F271C")
             isOnePiece -> Color.parseColor("#B32A0E06")
             isWoody -> Color.parseColor("#803A2213")
             isPhoto -> Color.parseColor("#A61C1C22")
@@ -5138,6 +5231,7 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#FFFFFF")
         }
         val pillBg = when {
+            isAvengers -> Color.parseColor("#CC183D2B")
             isOnePiece -> Color.parseColor("#CC2A0E06")
             isWoody -> Color.parseColor("#992A180D")
             isPhoto -> Color.parseColor("#B32C2C34")
@@ -5329,14 +5423,17 @@ class KeyboardLayout(private val context: Context) {
     ): View {
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
         val textColor = when {
+            isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark || isPhoto -> Color.WHITE
             else -> Color.parseColor("#111827")
         }
         val cardBg = when {
+            isAvengers -> Color.parseColor("#CC0F271C")
             isOnePiece -> Color.parseColor("#B32A0E06")
             isWoody -> Color.parseColor("#803A2213")
             isPhoto -> Color.parseColor("#A61C1C22")
@@ -5344,6 +5441,7 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#FFFFFF")
         }
         val pillBg = when {
+            isAvengers -> Color.parseColor("#CC183D2B")
             isOnePiece -> Color.parseColor("#CC2A0E06")
             isWoody -> Color.parseColor("#992A180D")
             isPhoto -> Color.parseColor("#B32C2C34")

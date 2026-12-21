@@ -101,7 +101,12 @@ class QuickPathContainerLayout(
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         when {
+            isAvengers -> {
+                popupBubble.background = ContextCompat.getDrawable(context, R.drawable.ios_key_popup_avengers)
+                tvPopupChar.setTextColor(Color.parseColor("#C9FFD9"))
+            }
             isOnePiece -> {
                 popupBubble.background = ContextCompat.getDrawable(context, R.drawable.ios_key_popup_onepiece)
                 tvPopupChar.setTextColor(Color.parseColor("#2A1808"))

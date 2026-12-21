@@ -542,33 +542,44 @@ class IosInputMethodService : InputMethodService() {
         val edit = extractEditText ?: return
         val actionBtn = extractActionButton ?: return
 
-        val isDark = isDarkMode()
-        val themeMode = prefs.themeMode
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
 
         val bgOuter = when {
+            isAvengers -> Color.parseColor("#0B1410")
             isOnePiece -> Color.parseColor("#1A120B")
             isWoody -> Color.parseColor("#2B1B12")
             isDark || isPhoto -> Color.parseColor("#1C1C1E")
             else -> Color.parseColor("#D1D5DB")
         }
         val boxFill = when {
+            isAvengers -> Color.parseColor("#12261D")
             isOnePiece -> Color.parseColor("#2E1F14")
             isWoody -> Color.parseColor("#3E2723")
             isDark || isPhoto -> Color.parseColor("#2C2C2E")
             else -> Color.parseColor("#FFFFFF")
         }
         val boxStroke = when {
+            isAvengers -> Color.parseColor("#4D8B68")
             isOnePiece -> Color.parseColor("#8D6E63")
             isWoody -> Color.parseColor("#6D4C41")
             isDark || isPhoto -> Color.parseColor("#48484A")
             else -> Color.parseColor("#CBD5E1")
         }
-        val txtColor = if (isDark || isWoody || isOnePiece || isPhoto) Color.WHITE else Color.BLACK
-        val hintColor = if (isDark || isWoody || isOnePiece || isPhoto) Color.parseColor("#AEAEB2") else Color.parseColor("#64748B")
+        val txtColor = when {
+            isAvengers -> Color.parseColor("#C9FFD9")
+            isDark || isWoody || isOnePiece || isPhoto -> Color.WHITE
+            else -> Color.BLACK
+        }
+        val hintColor = when {
+            isAvengers -> Color.parseColor("#7AB894")
+            isDark || isWoody || isOnePiece || isPhoto -> Color.parseColor("#AEAEB2")
+            else -> Color.parseColor("#64748B")
+        }
         val btnColor = when {
+            isAvengers -> Color.parseColor("#1B6E46")
             isOnePiece -> Color.parseColor("#D97706")
             isWoody -> Color.parseColor("#8D6E63")
             else -> Color.parseColor("#007AFF")
@@ -939,6 +950,7 @@ class IosInputMethodService : InputMethodService() {
     private fun isDarkMode(): Boolean {
         return try {
             when (prefs.themeMode) {
+                "avengers" -> true
                 "onepiece" -> true
                 "woody" -> true
                 "photo" -> true
@@ -959,22 +971,26 @@ class IosInputMethodService : InputMethodService() {
             val isDark = isDarkMode()
             val isWoody = (prefs.themeMode == "woody")
             val isOnePiece = (prefs.themeMode == "onepiece")
+            val isAvengers = (prefs.themeMode == "avengers")
             val isPhoto = (prefs.themeMode == "photo")
             val keyboardRoot = view.findViewById<LinearLayout>(R.id.keyboardRoot)
             val topToolbar = view.findViewById<LinearLayout>(R.id.topToolbar)
             val textColor = when {
+                isAvengers -> Color.parseColor("#C2F5D0")
                 isOnePiece -> Color.parseColor("#2A1808")
                 isWoody -> Color.parseColor("#FFF3E0")
                 isDark || isPhoto -> Color.WHITE
                 else -> Color.BLACK
             }
             val secondaryText = when {
+                isAvengers -> Color.parseColor("#8CCCA0")
                 isOnePiece -> Color.parseColor("#FFE082")
                 isWoody -> Color.parseColor("#C4A587")
                 isDark || isPhoto -> Color.LTGRAY
                 else -> Color.DKGRAY
             }
             val iconTint = when {
+                isAvengers -> Color.parseColor("#BFF5CE")
                 isOnePiece -> Color.parseColor("#FFE082")
                 isWoody -> Color.parseColor("#E8D5B5")
                 isDark || isPhoto -> Color.WHITE
@@ -982,12 +998,23 @@ class IosInputMethodService : InputMethodService() {
             }
 
             val translateBoxTextColor = when {
+                isAvengers -> Color.parseColor("#C9FFD9")
                 isOnePiece || isWoody -> Color.parseColor("#FFF3E0")
                 isDark || isPhoto -> Color.WHITE
                 else -> Color.BLACK
             }
 
-            if (isOnePiece) {
+            if (isAvengers) {
+                keyboardRoot?.setBackgroundResource(R.drawable.theme_avengers_bg)
+                keyboardRoot?.minimumHeight = 0
+                topToolbar?.setBackgroundColor(Color.parseColor("#CC0A1410"))
+                translatePanel?.setBackgroundColor(Color.parseColor("#E60D1A14"))
+                scrollTranslateInput?.setBackgroundResource(R.drawable.key_bg_avengers)
+                btnTranslateSend?.setBackgroundResource(R.drawable.key_bg_avengers_action)
+                btnTranslateSend?.setTextColor(Color.parseColor("#C9FFD9"))
+                tvTranslateInputBox?.background = null
+                tvTranslateInputBox?.setTextColor(translateBoxTextColor)
+            } else if (isOnePiece) {
                 // Background One Piece asli murni dari gambar sampel (Luffy & Sunny)
                 keyboardRoot?.setBackgroundResource(R.drawable.theme_onepiece_bg)
                 keyboardRoot?.minimumHeight = 0
@@ -1063,6 +1090,7 @@ class IosInputMethodService : InputMethodService() {
             btnApps?.setColorFilter(if (isAppsActive) ContextCompat.getColor(this, R.color.ios_blue) else iconTint)
             badgeLanguage?.setTextColor(iconTint)
             val fontsPanelBg = when {
+                isAvengers -> Color.parseColor("#0F241B")
                 isOnePiece -> Color.parseColor("#4A2814")
                 isWoody -> Color.parseColor("#3B2215")
                 isPhoto -> Color.parseColor("#9912141C")
@@ -1070,7 +1098,7 @@ class IosInputMethodService : InputMethodService() {
                 else -> Color.parseColor("#E5E5EA")
             }
             fontsPanel?.setBackgroundColor(fontsPanelBg)
-            btnCloseFontsPanel?.setTextColor(if (isDark || isOnePiece || isWoody || isPhoto) Color.parseColor("#E5E5EA") else Color.parseColor("#3C3C43"))
+            btnCloseFontsPanel?.setTextColor(if (isAvengers) Color.parseColor("#C2F5D0") else if (isDark || isOnePiece || isWoody || isPhoto) Color.parseColor("#E5E5EA") else Color.parseColor("#3C3C43"))
             updateQuickFontsButtonVisual()
         } catch (_: Throwable) {}
     }
@@ -1098,9 +1126,10 @@ class IosInputMethodService : InputMethodService() {
     private fun updateQuickFontsButtonVisual() {
         try {
             val isDark = isDarkMode()
-            val isCustomTheme = (prefs.themeMode == "onepiece" || prefs.themeMode == "woody" || prefs.themeMode == "photo")
+            val isCustomTheme = (prefs.themeMode == "onepiece" || prefs.themeMode == "woody" || prefs.themeMode == "photo" || prefs.themeMode == "avengers")
             val defaultColor = if (isCustomTheme) {
                 when (prefs.themeMode) {
+                    "avengers" -> Color.parseColor("#BFF5CE")
                     "onepiece" -> Color.parseColor("#FFE082")
                     "photo" -> Color.WHITE
                     else -> Color.parseColor("#FFF3E0")
@@ -1125,6 +1154,7 @@ class IosInputMethodService : InputMethodService() {
         val isDark = isDarkMode()
         val isOnePiece = (prefs.themeMode == "onepiece")
         val isWoody = (prefs.themeMode == "woody")
+        val isAvengers = (prefs.themeMode == "avengers")
         val density = resources.displayMetrics.density
 
         for (style in FancyFontManager.FancyStyle.values()) {
@@ -1134,9 +1164,13 @@ class IosInputMethodService : InputMethodService() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 14 * density
                 if (isSelected) {
-                    setColor(Color.parseColor("#007AFF")) // Apple iOS Blue
+                    setColor(if (isAvengers) Color.parseColor("#1B6E46") else Color.parseColor("#007AFF"))
                 } else {
                     when {
+                        isAvengers -> {
+                            setColor(Color.parseColor("#163326"))
+                            setStroke((1 * density).toInt(), Color.parseColor("#4D8B68"))
+                        }
                         isOnePiece -> {
                             setColor(Color.parseColor("#5A361E"))
                             setStroke((1 * density).toInt(), Color.parseColor("#8B5A34"))
@@ -1360,6 +1394,7 @@ class IosInputMethodService : InputMethodService() {
         val isDark = isDarkMode()
         val isWoody = (prefs.themeMode == "woody")
         val isOnePiece = (prefs.themeMode == "onepiece")
+        val isAvengers = (prefs.themeMode == "avengers")
         val currentTarget = prefs.translateTargetLang.lowercase()
 
         for ((label, code) in availableTargetLanguages) {
@@ -1375,14 +1410,14 @@ class IosInputMethodService : InputMethodService() {
                 textSize = 11f
 
                 if (isSelected) {
-                    val activeBg = if (isOnePiece) R.drawable.key_bg_onepiece_action else if (isWoody) R.drawable.key_bg_woody_action else R.drawable.btn_apple_translate_send
+                    val activeBg = if (isAvengers) R.drawable.key_bg_avengers_action else if (isOnePiece) R.drawable.key_bg_onepiece_action else if (isWoody) R.drawable.key_bg_woody_action else R.drawable.btn_apple_translate_send
                     background = ContextCompat.getDrawable(this@IosInputMethodService, activeBg)
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (isAvengers) Color.parseColor("#C9FFD9") else Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                 } else {
-                    val inactiveBg = if (isOnePiece) R.drawable.key_bg_onepiece else if (isWoody) R.drawable.key_bg_woody else if (isDark) R.drawable.key_bg_special_dark else R.drawable.chip_bg_language_pill
+                    val inactiveBg = if (isAvengers) R.drawable.key_bg_avengers else if (isOnePiece) R.drawable.key_bg_onepiece else if (isWoody) R.drawable.key_bg_woody else if (isDark) R.drawable.key_bg_special_dark else R.drawable.chip_bg_language_pill
                     background = ContextCompat.getDrawable(this@IosInputMethodService, inactiveBg)
-                    val unselectedTextColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#98989D") else Color.parseColor("#48484A")
+                    val unselectedTextColor = if (isAvengers) Color.parseColor("#AEE8BF") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#98989D") else Color.parseColor("#48484A")
                     setTextColor(unselectedTextColor)
                     setTypeface(typeface, Typeface.NORMAL)
                 }
@@ -1455,10 +1490,19 @@ class IosInputMethodService : InputMethodService() {
                 val isDark = isDarkMode()
                 val isWoody = (prefs.themeMode == "woody")
                 val isOnePiece = (prefs.themeMode == "onepiece")
+                val isAvengers = (prefs.themeMode == "avengers")
                 val isPhoto = (prefs.themeMode == "photo")
-                val translateBoxTextColor = if (isOnePiece || isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
+                val translateBoxTextColor = if (isAvengers) Color.parseColor("#C9FFD9") else if (isOnePiece || isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
 
-                if (isOnePiece) {
+                if (isAvengers) {
+                    translatePanel?.setBackgroundColor(Color.parseColor("#E60D1A14"))
+                    scrollTranslateInput?.setBackgroundResource(R.drawable.key_bg_avengers)
+                    btnTranslateSend?.setBackgroundResource(R.drawable.key_bg_avengers_action)
+                    btnTranslateSend?.setTextColor(Color.parseColor("#C9FFD9"))
+                    tvTranslateLangPair?.setBackgroundResource(R.drawable.key_bg_avengers_action)
+                    tvTranslateLangPair?.setTextColor(Color.parseColor("#C9FFD9"))
+                    btnCloseTranslate?.setTextColor(Color.parseColor("#8CCCA0"))
+                } else if (isOnePiece) {
                     translatePanel?.setBackgroundColor(Color.parseColor("#F02A140A"))
                     scrollTranslateInput?.setBackgroundResource(R.drawable.key_bg_onepiece)
                     btnTranslateSend?.setBackgroundResource(R.drawable.key_bg_onepiece_action)
