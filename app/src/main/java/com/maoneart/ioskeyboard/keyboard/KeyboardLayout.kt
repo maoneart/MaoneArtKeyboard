@@ -173,16 +173,24 @@ class KeyboardLayout(private val context: Context) {
      */
     private class KeyTextView(context: Context) : TextView(context) {
         var secondaryHint: String? = null
+        private val density = context.resources.displayMetrics.density
         private val hintPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.RIGHT
             textSize = 8.5f * context.resources.displayMetrics.scaledDensity
             typeface = Typeface.DEFAULT_BOLD
         }
-        private val hintPadX = 3.5f * context.resources.displayMetrics.density
-        private val hintPadY = 10f * context.resources.displayMetrics.density
+        private var hintPadX = 3.5f * density
+        private var hintPadY = 10f * density
 
-        fun setHintColor(color: Int) {
+        fun setHintStyle(color: Int, padXDp: Float = 3.5f, padYDp: Float = 10f, shadowColor: Int = Color.TRANSPARENT) {
             hintPaint.color = color
+            hintPadX = padXDp * density
+            hintPadY = padYDp * density
+            if (shadowColor != Color.TRANSPARENT) {
+                hintPaint.setShadowLayer(1.5f * density, 0f, 1f * density, shadowColor)
+            } else {
+                hintPaint.clearShadowLayer()
+            }
         }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
@@ -1226,7 +1234,7 @@ class KeyboardLayout(private val context: Context) {
             if (!isMoreSymbols)
                 listOf(".", ",", "[", "]", "<", ">")
             else
-                listOf("©", "®", "™", "←", "→", "…")
+                listOf("©", "®", "™", "⟵", "⟶", "…")
         } else {
             listOf(".", ",", "?", "!", "'")
         }
@@ -1264,8 +1272,26 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#8E8E93")
         }
 
-        root.addView(createRow(row1, false, keyBg, textColor, onKeyAction = onKeyAction))
-        root.addView(createRow(row2, false, keyBg, textColor, onKeyAction = onKeyAction))
+        fun createSymbolRow(keys: List<String>): LinearLayout {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isMotionEventSplittingEnabled = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1.0f
+                ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+            }
+            for (k in keys) {
+                row.addView(createKeyButton(k, 1.0f, keyBg, textColor, onKeyAction, baseChar = k).apply {
+                    textSize = if (isLandscape) 17.5f else 20f
+                })
+            }
+            return row
+        }
+
+        root.addView(createSymbolRow(row1))
+        root.addView(createSymbolRow(row2))
 
         // Row 3
         val r3 = LinearLayout(context).apply {
@@ -1282,6 +1308,7 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
+            setPadding(0, 0, 0, 0)
             text = if (!isMoreSymbols) "#+=" else (if (isNumberRowEnabled) "!@#" else "123")
             setTextColor(specialTextColor)
             textSize = 14f
@@ -1294,9 +1321,10 @@ class KeyboardLayout(private val context: Context) {
 
         // Quick Big Numpad ("1234") Switch Button for Bank Transfer / Numeric Entry
         val btnNumpad = TextView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isNumberRowEnabled) 1.0f else 1.2f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
+            setPadding(0, 0, 0, 0)
             text = "🔢"
             setTextColor(specialTextColor)
             textSize = 15f
@@ -1309,13 +1337,16 @@ class KeyboardLayout(private val context: Context) {
 
         val row3SymWeight = if (isNumberRowEnabled) 1.0f else 1.2f
         for (sym in row3) {
-            r3.addView(createKeyButton(sym, row3SymWeight, keyBg, textColor, onKeyAction))
+            r3.addView(createKeyButton(sym, row3SymWeight, keyBg, textColor, onKeyAction).apply {
+                textSize = if (isLandscape) 17.5f else 20f
+            })
         }
 
         val btnBackspace = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
+            setPadding(0, 0, 0, 0)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
             isClickable = true
@@ -3079,15 +3110,28 @@ class KeyboardLayout(private val context: Context) {
 
             if (showHint) {
                 secondaryHint = secChar
-                val hintColor = when (currentThemeMode) {
-                    "onepiece" -> Color.parseColor("#CCFFD54F")
-                    "woody" -> Color.parseColor("#BFEAD4B8")
+                when (currentThemeMode) {
+                    "onepiece" -> setHintStyle(
+                        color = Color.parseColor("#E6FFE082"),
+                        padXDp = 6.0f,
+                        padYDp = 13.0f,
+                        shadowColor = Color.parseColor("#E6100502")
+                    )
+                    "woody" -> setHintStyle(
+                        color = Color.parseColor("#CCFFF3E0"),
+                        padXDp = 5.0f,
+                        padYDp = 12.0f,
+                        shadowColor = Color.parseColor("#991A0C06")
+                    )
                     else -> {
                         val hintAlpha = (Color.alpha(textColor) * 0.45f).toInt().coerceIn(90, 150)
-                        Color.argb(hintAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor))
+                        setHintStyle(
+                            color = Color.argb(hintAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor)),
+                            padXDp = 3.5f,
+                            padYDp = 10.0f
+                        )
                     }
                 }
-                setHintColor(hintColor)
             }
 
             if (isOnePieceSpecialIcon) {
@@ -4607,9 +4651,9 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f)
         }
         r1.addView(makeActionKey("Pilih Semua", specialKeyBg, specialTextColor, 11.5f, 1.25f) { onSelectAll() })
-        r1.addView(makeActionKey("⇤", specialKeyBg, specialTextColor, 16f, 0.85f) { onLineBoundary(false, isSelectMode) })
-        r1.addView(makeRepeatableArrowKey("▲", 0, -1, 1.1f))
-        r1.addView(makeActionKey("⇥", specialKeyBg, specialTextColor, 16f, 0.85f) { onLineBoundary(true, isSelectMode) })
+        r1.addView(makeActionKey("⇤", specialKeyBg, specialTextColor, 16f, 1.0f) { onLineBoundary(false, isSelectMode) })
+        r1.addView(makeRepeatableArrowKey("▲", 0, -1, 1.0f))
+        r1.addView(makeActionKey("⇥", specialKeyBg, specialTextColor, 16f, 1.0f) { onLineBoundary(true, isSelectMode) })
         r1.addView(makeActionKey("Salin", specialKeyBg, specialTextColor, 12.5f, 1.25f) { onCopy() })
         root.addView(r1)
 
@@ -4638,9 +4682,9 @@ class KeyboardLayout(private val context: Context) {
             }
         }
         r2.addView(btnSelectToggle)
-        r2.addView(makeRepeatableArrowKey("◀", -1, 0, 0.95f))
-        r2.addView(makeRepeatableArrowKey("▼", 0, 1, 0.90f))
-        r2.addView(makeRepeatableArrowKey("▶", 1, 0, 0.95f))
+        r2.addView(makeRepeatableArrowKey("◀", -1, 0, 1.0f))
+        r2.addView(makeRepeatableArrowKey("▼", 0, 1, 1.0f))
+        r2.addView(makeRepeatableArrowKey("▶", 1, 0, 1.0f))
         r2.addView(makeActionKey("Potong", specialKeyBg, specialTextColor, 12.5f, 1.25f) { onCut() })
         root.addView(r2)
 
