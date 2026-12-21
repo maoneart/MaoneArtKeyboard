@@ -542,6 +542,8 @@ class IosInputMethodService : InputMethodService() {
         val edit = extractEditText ?: return
         val actionBtn = extractActionButton ?: return
 
+        val isDark = isDarkMode()
+        val themeMode = prefs.themeMode
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
         val isAvengers = (themeMode == "avengers")
