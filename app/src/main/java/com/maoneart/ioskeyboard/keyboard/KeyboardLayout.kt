@@ -3074,19 +3074,27 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, keyBg)
+            setPadding(0, 0, 0, 0)
             tag = label
 
             if (showHint) {
                 secondaryHint = secChar
-                val hintAlpha = (Color.alpha(textColor) * 0.42f).toInt().coerceIn(80, 145)
-                setHintColor(Color.argb(hintAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+                val hintColor = when (currentThemeMode) {
+                    "onepiece" -> Color.parseColor("#CCFFD54F")
+                    "woody" -> Color.parseColor("#BFEAD4B8")
+                    else -> {
+                        val hintAlpha = (Color.alpha(textColor) * 0.45f).toInt().coerceIn(90, 150)
+                        Color.argb(hintAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor))
+                    }
+                }
+                setHintColor(hintColor)
             }
 
             if (isOnePieceSpecialIcon) {
                 val iconRes = if (charLower == "o") R.drawable.ic_onepiece_key_o else R.drawable.ic_onepiece_key_x
                 val d = ContextCompat.getDrawable(context, iconRes)?.mutate()
                 if (d != null) {
-                    val iconSize = dp(24)
+                    val iconSize = if (showHint) dp(20) else dp(24)
                     foreground = CenteredIconDrawable(d, iconSize, iconSize)
                     text = ""
                 } else {
@@ -3098,7 +3106,7 @@ class KeyboardLayout(private val context: Context) {
                 setTextColor(textColor)
                 if (isOnePiece) {
                     setTypeface(typeface, Typeface.BOLD)
-                    setShadowLayer(dp(2).toFloat(), 0f, dp(1.5f).toFloat(), Color.parseColor("#E60A0502"))
+                    setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#CC0A0502"))
                 }
             }
 

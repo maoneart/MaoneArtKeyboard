@@ -1,5 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true" android:drawable="@drawable/key_onepiece_action_pressed" />
-    <item android:drawable="@drawable/key_onepiece_action_normal" />
-</selector>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#4DFFF2D6">
+    <item>
+        <layer-list>
+            <!-- Deep Shadow -->
+            <item android:top="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="6dp" />
+                    <solid android:color="#CC120702" />
+                </shape>
+            </item>
+            <!-- Full-Size Pirate Gold-Amber Action Key Surface -->
+            <item android:bottom="1.5dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="6dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#F0C87314"
+                        android:endColor="#F09A4E08" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#CCFFE082" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

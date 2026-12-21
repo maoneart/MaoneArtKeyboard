@@ -1,5 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true" android:drawable="@drawable/key_woody_special_pressed" />
-    <item android:drawable="@drawable/key_woody_special_normal" />
-</selector>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFE0B2">
+    <item>
+        <layer-list>
+            <!-- Soft Wood Drop Shadow -->
+            <item android:top="1dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="6dp" />
+                    <solid android:color="#B3100703" />
+                </shape>
+            </item>
+            <!-- Full-Size Deep Espresso Special Key Surface -->
+            <item android:bottom="1.5dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="6dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#E6412717"
+                        android:endColor="#E0311C10" />
+                    <stroke
+                        android:width="0.75dp"
+                        android:color="#33D7B48A" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>
