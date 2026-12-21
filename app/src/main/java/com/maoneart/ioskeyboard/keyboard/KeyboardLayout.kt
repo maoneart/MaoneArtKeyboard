@@ -1286,13 +1286,7 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(
-                this,
-                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
-                onSwipeDeleteStep = onSwipeBackspaceStep,
-                onSwipeDeleteCommit = onSwipeBackspaceCommit,
-                onSwipeDeleteCancel = onSwipeBackspaceCancel
-            )
+            setupRapidBackspaceTouch(this, onBackspace = { onKeyAction("ACTION_BACKSPACE") })
         }
         r3.addView(btnBackspace)
         root.addView(r3)
@@ -1592,13 +1586,7 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(
-                this,
-                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
-                onSwipeDeleteStep = onSwipeBackspaceStep,
-                onSwipeDeleteCommit = onSwipeBackspaceCommit,
-                onSwipeDeleteCancel = onSwipeBackspaceCancel
-            )
+            setupRapidBackspaceTouch(this, onBackspace = { onKeyAction("ACTION_BACKSPACE") })
         }
         r3.addView(btnBackspace)
         root.addView(r3)
@@ -2456,7 +2444,7 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(if (isDark) Color.WHITE else Color.BLACK)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(this) { onEmojiAction("ACTION_BACKSPACE") }
+            setupRapidBackspaceTouch(this, onBackspace = { onEmojiAction("ACTION_BACKSPACE") })
         }
         bottomBar.addView(btnBackspace)
         mainLayout.addView(bottomBar)
