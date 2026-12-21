@@ -771,6 +771,12 @@ class KeyboardLayout(private val context: Context) {
                 setPadding(0, 0, 0, 0)
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
+            } else if (isAvengers) {
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                setImageResource(R.drawable.ic_avengers_emoji)
+                clearColorFilter()
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             } else {
                 background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)
@@ -1093,6 +1099,12 @@ class KeyboardLayout(private val context: Context) {
                 setPadding(0, 0, 0, 0)
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
+            } else if (isAvengers) {
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                setImageResource(R.drawable.ic_avengers_emoji)
+                clearColorFilter()
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             } else {
                 background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)
@@ -1473,6 +1485,12 @@ class KeyboardLayout(private val context: Context) {
                 setPadding(0, 0, 0, 0)
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
+            } else if (isAvengers) {
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                setImageResource(R.drawable.ic_avengers_emoji)
+                clearColorFilter()
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             } else {
                 background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)

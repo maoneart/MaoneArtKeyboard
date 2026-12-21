@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crisp metallic gold Avengers "A" emblem for Emoji key (Avengers: Doomsday theme) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="26dp"
+    android:height="26dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Outer metallic gold ring (subtle dark rim behind for depth) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2A1B06"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:pathData="M15.8,6.5 A7.6,7.6 0 1,1 9.0,19.4" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2A1B06"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="round"
+        android:pathData="M6.0,16.8 A7.6,7.6 0 0,1 13.0,5.2" />
+
+    <!-- Outer ring gold stroke: bottom-right arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M16.1,6.9 A7.6,7.6 0 1,1 9.0,19.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="12"
+                android:startY="5"
+                android:endX="12"
+                android:endY="21"
+                android:type="linear">
+                <item android:offset="0" android:color="#FCE996" />
+                <item android:offset="0.55" android:color="#C99834" />
+                <item android:offset="1" android:color="#8C6218" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer ring gold stroke: upper-left arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:pathData="M5.7,16.4 A7.6,7.6 0 0,1 12.8,5.1">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="5"
+                android:startY="5"
+                android:endX="14"
+                android:endY="17"
+                android:type="linear">
+                <item android:offset="0" android:color="#FCE996" />
+                <item android:offset="0.6" android:color="#CFA03B" />
+                <item android:offset="1" android:color="#966A1B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Iconic Avengers "A" with arrow crossbar (dark shadow rim + gold fill) -->
+    <path
+        android:fillColor="#2A1B06"
+        android:pathData="M13.6,2.1 L16.2,2.1 L16.2,13.6 L13.8,13.6 L13.8,7.3 L6.8,21.5 L3.6,21.5 Z" />
+    <path
+        android:fillColor="#2A1B06"
+        android:pathData="M9.6,13.2 L14.5,13.2 L14.5,11.6 L17.9,14.5 L14.5,17.4 L14.5,15.8 L9.0,15.8 Z" />
+
+    <!-- Diagonal + vertical A body -->
+    <path
+        android:pathData="M13.8,2.5 L15.7,2.5 L15.7,12.6 L14.1,12.6 L14.1,6.0 L6.5,21.1 L4.3,21.1 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="10"
+                android:startY="2.5"
+                android:endX="10"
+                android:endY="21.1"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFF1AA" />
+                <item android:offset="0.45" android:color="#DBAE44" />
+                <item android:offset="1" android:color="#926619" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Arrow crossbar -->
+    <path
+        android:pathData="M9.8,13.6 L14.8,13.6 L14.8,12.2 L17.4,14.5 L14.8,16.8 L14.8,15.4 L9.2,15.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="9"
+                android:startY="12.2"
+                android:endX="17"
+                android:endY="16.8"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFF0A4" />
+                <item android:offset="0.6" android:color="#CC9B36" />
+                <item android:offset="1" android:color="#8F6419" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
