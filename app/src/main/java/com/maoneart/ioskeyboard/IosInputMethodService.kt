@@ -65,7 +65,9 @@ class IosInputMethodService : InputMethodService() {
         EMOJI,
         CLIPBOARD,
         APP_SHORTCUTS,
-        APP_PICKER
+        APP_PICKER,
+        TEXT_EDIT,
+        SNIPPETS
     }
 
     private lateinit var prefs: KeyboardPreferences
@@ -76,6 +78,7 @@ class IosInputMethodService : InputMethodService() {
     private lateinit var stickerManager: com.maoneart.ioskeyboard.sticker.StickerManager
     private lateinit var layoutEngine: KeyboardLayout
     private lateinit var textReplacementManager: com.maoneart.ioskeyboard.shortcut.TextReplacementManager
+    private lateinit var snippetManager: com.maoneart.ioskeyboard.shortcut.QuickSnippetManager
     private lateinit var voiceDictationManager: com.maoneart.ioskeyboard.dictation.VoiceDictationManager
     private lateinit var quickPathEngine: com.maoneart.ioskeyboard.keyboard.swipe.QuickPathEngine
 
@@ -118,7 +121,17 @@ class IosInputMethodService : InputMethodService() {
     // View References
     private var rootView: View? = null
     private var keyboardContainer: FrameLayout? = null
+    private var oneHandedLeftDock: LinearLayout? = null
+    private var oneHandedRightDock: LinearLayout? = null
     private var candidatesRow: LinearLayout? = null
+
+    // Swipe-Backspace Word Delete & Undo State
+    private var swipeDeleteWordsCount = 0
+    private var swipeDeleteBaseBefore = ""
+    private var swipeDeleteSelectedLen = 0
+    private var swipeDeleteAnchorEnd = -1
+    private var lastDeletedUndoText: String? = null
+    private var lastDeletedUndoTimeMs: Long = 0L
     private var candidate1: TextView? = null
     private var candidate2: TextView? = null
     private var candidate3: TextView? = null
@@ -168,6 +181,7 @@ class IosInputMethodService : InputMethodService() {
                 }
             }
             textReplacementManager = com.maoneart.ioskeyboard.shortcut.TextReplacementManager(this)
+            snippetManager = com.maoneart.ioskeyboard.shortcut.QuickSnippetManager(prefs)
             quickPathEngine = com.maoneart.ioskeyboard.keyboard.swipe.QuickPathEngine(correctionEngine)
             voiceDictationManager = com.maoneart.ioskeyboard.dictation.VoiceDictationManager(
                 this,
@@ -223,6 +237,8 @@ class IosInputMethodService : InputMethodService() {
             audioHaptic.activeRootView = view
 
             keyboardContainer = view.findViewById(R.id.keyboardContainer)
+            oneHandedLeftDock = view.findViewById(R.id.oneHandedLeftDock)
+            oneHandedRightDock = view.findViewById(R.id.oneHandedRightDock)
             candidatesRow = view.findViewById(R.id.candidatesRow)
             candidate1 = view.findViewById(R.id.candidate1)
             candidate2 = view.findViewById(R.id.candidate2)
@@ -318,6 +334,12 @@ class IosInputMethodService : InputMethodService() {
                     switchMode(Mode.APP_SHORTCUTS)
                 }
             }
+            btnQuickApps?.setOnLongClickListener {
+                audioHaptic.playClickSound(it)
+                audioHaptic.triggerHapticFeedback(it)
+                switchMode(if (currentMode == Mode.TEXT_EDIT) Mode.QWERTY else Mode.TEXT_EDIT)
+                true
+            }
 
             btnQuickTranslate?.setOnClickListener {
                 audioHaptic.playClickSound(it)
@@ -333,6 +355,12 @@ class IosInputMethodService : InputMethodService() {
                 } else {
                     switchMode(Mode.CLIPBOARD)
                 }
+            }
+            btnQuickClipboard?.setOnLongClickListener {
+                audioHaptic.playClickSound(it)
+                audioHaptic.triggerHapticFeedback(it)
+                switchMode(if (currentMode == Mode.SNIPPETS) Mode.QWERTY else Mode.SNIPPETS)
+                true
             }
 
             badgeLanguage?.setOnClickListener {
@@ -591,17 +619,116 @@ class IosInputMethodService : InputMethodService() {
 
             if (container != null) {
                 val cLp = container.layoutParams
-                cLp.height = dp(when {
+                val scale = prefs.keyboardHeightScale / 100f
+                val numRowBonus = if (prefs.isNumberRowEnabled && !isTerminalLandscape) {
+                    if (isLandscape) 26 else 36
+                } else 0
+                val baseDp = when {
                     isTerminalLandscape -> 124
-                    isLandscape -> 172
-                    else -> 210
-                })
+                    isLandscape -> ((172 * scale).toInt().coerceIn(148, 210) + numRowBonus)
+                    else -> ((210 * scale).toInt().coerceIn(176, 266) + numRowBonus)
+                }
+                cLp.height = dp(baseDp)
                 container.layoutParams = cLp
                 val padH = dp(if (isLandscape) 6 else 3)
                 val padV = dp(if (isTerminalLandscape) 2 else if (isLandscape) 3 else 2)
                 container.setPadding(padH, padV, padH, padV)
             }
+            applyOneHandedLayout(orientation)
         } catch (_: Throwable) {}
+    }
+
+    private fun applyOneHandedLayout(orientation: Int = resources.configuration.orientation) {
+        try {
+            val leftDock = oneHandedLeftDock ?: return
+            val rightDock = oneHandedRightDock ?: return
+            val isLandscape = (orientation == Configuration.ORIENTATION_LANDSCAPE)
+            val mode = if (isLandscape) "off" else prefs.oneHandedMode
+
+            when (mode) {
+                "right" -> {
+                    populateOneHandedDock(leftDock, isLeftDock = true)
+                    leftDock.visibility = View.VISIBLE
+                    rightDock.visibility = View.GONE
+                }
+                "left" -> {
+                    populateOneHandedDock(rightDock, isLeftDock = false)
+                    rightDock.visibility = View.VISIBLE
+                    leftDock.visibility = View.GONE
+                }
+                else -> {
+                    leftDock.visibility = View.GONE
+                    rightDock.visibility = View.GONE
+                }
+            }
+            keyboardContainer?.post { layoutEngine.rebuildHitBoxCache() }
+        } catch (_: Throwable) {}
+    }
+
+    private fun populateOneHandedDock(dock: LinearLayout, isLeftDock: Boolean) {
+        dock.removeAllViews()
+        val isDark = isDarkMode()
+        val isOnePiece = (prefs.themeMode == "onepiece")
+        val isWoody = (prefs.themeMode == "woody")
+        val btnBgColor = when {
+            isOnePiece -> Color.parseColor("#992A0E06")
+            isWoody -> Color.parseColor("#4D1A0E08")
+            isDark -> Color.parseColor("#3A3A3C")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val iconColor = when {
+            isOnePiece -> Color.parseColor("#FFE082")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark -> Color.WHITE
+            else -> Color.parseColor("#1C1C1E")
+        }
+
+        fun addDockBtn(symbol: String, desc: String, onClick: () -> Unit) {
+            val btn = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                    setMargins(0, dp(5), 0, dp(5))
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(btnBgColor)
+                }
+                text = symbol
+                setTextColor(iconColor)
+                textSize = 16f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                contentDescription = desc
+                isClickable = true
+                isFocusable = false
+                setOnClickListener {
+                    audioHaptic.playClickSound(it)
+                    audioHaptic.triggerHapticFeedback(it)
+                    onClick()
+                }
+            }
+            dock.addView(btn)
+        }
+
+        // 1. Expand back to Full Width
+        addDockBtn("⛶", "Mode Penuh") {
+            prefs.oneHandedMode = "off"
+            applyOneHandedLayout()
+        }
+        // 2. Flip Left <-> Right
+        addDockBtn(if (isLeftDock) "◀" else "▶", "Pindah Sisi") {
+            prefs.oneHandedMode = if (isLeftDock) "left" else "right"
+            applyOneHandedLayout()
+        }
+        // 3. Quick Height Cycle (Normal 100% -> Lega 112% -> Ringkas 90%)
+        addDockBtn("↕", "Ubah Tinggi") {
+            val cur = prefs.keyboardHeightScale
+            prefs.keyboardHeightScale = when {
+                cur < 96 -> 100
+                cur < 108 -> 112
+                else -> 90
+            }
+            adjustLayoutForOrientation(resources.configuration.orientation)
+        }
     }
 
     private fun createFallbackKeyboard(): View {
@@ -1388,7 +1515,7 @@ class IosInputMethodService : InputMethodService() {
             val contentView = when (currentMode) {
                 Mode.QWERTY -> {
                     val orientation = resources.configuration.orientation
-                    val sig = "$isDark|${prefs.themeMode}|${prefs.activeLanguage}|${prefs.isSwipeTypingEnabled}|${prefs.isKeyPopupEnabled}|${prefs.isDictationEnabled}|$orientation"
+                    val sig = "$isDark|${prefs.themeMode}|${prefs.activeLanguage}|${prefs.isSwipeTypingEnabled}|${prefs.isKeyPopupEnabled}|${prefs.isDictationEnabled}|${prefs.isNumberRowEnabled}|${prefs.isLongPressSymbolEnabled}|$orientation"
                     val existing = cachedQwertyView
                     if (existing != null && cachedQwertyKeySignature == sig) {
                         (existing.parent as? android.view.ViewGroup)?.removeView(existing)
@@ -1404,11 +1531,16 @@ class IosInputMethodService : InputMethodService() {
                             isSwipeEnabled = prefs.isSwipeTypingEnabled,
                             isKeyPopupEnabled = prefs.isKeyPopupEnabled,
                             isDictationEnabled = prefs.isDictationEnabled,
+                            isNumberRowEnabled = prefs.isNumberRowEnabled,
+                            isLongPressSymbolEnabled = prefs.isLongPressSymbolEnabled,
                             onKeyAction = { handleKeyAction(it) },
                             onCursorMove = { dx, dy, isSelecting -> moveCursor2D(dx, dy, isSelecting) },
                             onSwipeComplete = { handleSwipeComplete(it) },
                             onSwipeHaptic = { audioHaptic.triggerHapticFeedback() },
-                            onSwipeLiveUpdate = { handleSwipeLiveUpdate(it) }
+                            onSwipeLiveUpdate = { handleSwipeLiveUpdate(it) },
+                            onSwipeBackspaceStep = { delta -> handleSwipeBackspaceStep(delta) },
+                            onSwipeBackspaceCommit = { handleSwipeBackspaceCommit() },
+                            onSwipeBackspaceCancel = { handleSwipeBackspaceCancel() }
                         )
                         cachedQwertyView = created
                         cachedQwertyKeySignature = sig
@@ -1496,6 +1628,7 @@ class IosInputMethodService : InputMethodService() {
                         isDark = isDark,
                         themeMode = prefs.themeMode,
                         shortcuts = appItems,
+                        oneHandedMode = prefs.oneHandedMode,
                         onLaunchApp = { pkg ->
                             audioHaptic.playClickSound(null)
                             audioHaptic.triggerHapticFeedback()
@@ -1525,6 +1658,27 @@ class IosInputMethodService : InputMethodService() {
                                 startActivity(intent)
                             } catch (_: Throwable) {}
                         },
+                        onOpenTextEdit = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            switchMode(Mode.TEXT_EDIT)
+                        },
+                        onOpenSnippets = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            switchMode(Mode.SNIPPETS)
+                        },
+                        onToggleOneHanded = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            prefs.oneHandedMode = when (prefs.oneHandedMode) {
+                                "off" -> "right"
+                                "right" -> "left"
+                                else -> "off"
+                            }
+                            applyOneHandedLayout()
+                            switchMode(Mode.QWERTY)
+                        },
                         onCloseAction = {
                             audioHaptic.playClickSound(null)
                             audioHaptic.triggerHapticFeedback()
@@ -1547,6 +1701,104 @@ class IosInputMethodService : InputMethodService() {
                             audioHaptic.playClickSound(null)
                             audioHaptic.triggerHapticFeedback()
                             switchMode(Mode.APP_SHORTCUTS)
+                        }
+                    )
+                }
+                Mode.TEXT_EDIT -> {
+                    initTrackpadSession()
+                    layoutEngine.createTextEditView(
+                        isDark = isDark,
+                        themeMode = prefs.themeMode,
+                        onMoveCursor = { dx, dy, isSelecting ->
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_STANDARD)
+                            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
+                            moveCursor2D(dx, dy, isSelecting)
+                        },
+                        onLineBoundary = { toEnd, isSelecting ->
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_RETURN)
+                            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
+                            handleTextEditLineBoundary(toEnd, isSelecting)
+                        },
+                        onSelectAll = {
+                            handleTextEditContextAction(android.R.id.selectAll)
+                        },
+                        onCopy = {
+                            handleTextEditContextAction(android.R.id.copy)
+                        },
+                        onCut = {
+                            handleTextEditContextAction(android.R.id.cut)
+                        },
+                        onPaste = {
+                            handleTextEditContextAction(android.R.id.paste)
+                        },
+                        onUndo = {
+                            handleTextEditContextAction(android.R.id.undo)
+                        },
+                        onRedo = {
+                            handleTextEditContextAction(android.R.id.redo)
+                        },
+                        onBackspace = {
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_DELETE)
+                            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
+                            handleBackspace()
+                            initTrackpadSession()
+                        },
+                        onOpenSnippets = {
+                            finishTrackpadSession()
+                            switchMode(Mode.SNIPPETS)
+                        },
+                        onCloseAction = {
+                            finishTrackpadSession()
+                            switchMode(Mode.QWERTY)
+                        }
+                    )
+                }
+                Mode.SNIPPETS -> {
+                    clipboardManager.fetchCurrentClip()
+                    val latestClip = clipboardManager.getItems().firstOrNull { !it.isImage && it.text.isNotBlank() }?.text
+                    layoutEngine.createSnippetsView(
+                        isDark = isDark,
+                        themeMode = prefs.themeMode,
+                        snippets = snippetManager.getSnippets(),
+                        latestClipPreview = latestClip,
+                        onInsertSnippet = { content ->
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_SPACEBAR)
+                            audioHaptic.triggerHapticFeedback()
+                            commitDirectText(content)
+                            switchMode(Mode.QWERTY)
+                        },
+                        onSaveClipboardAsSnippet = {
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_RETURN)
+                            audioHaptic.triggerHapticFeedback()
+                            val clipText = latestClip?.trim()
+                            if (!clipText.isNullOrEmpty()) {
+                                val autoTitle = "📌 " + clipText.replace("\n", " ").take(16)
+                                snippetManager.addSnippet(autoTitle, clipText)
+                                renderCurrentLayout()
+                            }
+                        },
+                        onDeleteSnippet = { id ->
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_DELETE)
+                            audioHaptic.triggerHapticFeedback()
+                            snippetManager.deleteSnippet(id)
+                            renderCurrentLayout()
+                        },
+                        onOpenManageSettings = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            try {
+                                val intent = Intent(this, SettingsActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    putExtra("open_snippets", true)
+                                }
+                                startActivity(intent)
+                            } catch (_: Throwable) {}
+                        },
+                        onOpenTextEdit = {
+                            switchMode(Mode.TEXT_EDIT)
+                        },
+                        onCloseAction = {
+                            switchMode(Mode.QWERTY)
                         }
                     )
                 }
@@ -1829,7 +2081,12 @@ class IosInputMethodService : InputMethodService() {
                     handleSpace()
                 }
                 else -> {
-                    handleCharacterInput(action)
+                    if (action.startsWith("ACTION_REPLACE_LAST:")) {
+                        val sym = action.removePrefix("ACTION_REPLACE_LAST:")
+                        handleReplaceLastWithSymbol(sym)
+                    } else {
+                        handleCharacterInput(action)
+                    }
                 }
             }
         } catch (_: Throwable) {}
@@ -2062,11 +2319,309 @@ class IosInputMethodService : InputMethodService() {
         } catch (_: Throwable) {}
     }
 
+    private fun handleReplaceLastWithSymbol(sym: String) {
+        try {
+            if (sym.isEmpty()) return
+            lastKeyTypingTime = System.currentTimeMillis()
+            lastDeletedUndoText = null
+
+            if (isTranslatePanelOpen) {
+                val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
+                if (pos > 0) {
+                    translatePanelBuffer.deleteCharAt(pos - 1)
+                    translateCursorPosition = pos - 1
+                }
+                translatePanelBuffer.insert(translateCursorPosition, sym)
+                translateCursorPosition += sym.length
+                updateTranslateInputBoxVisual()
+                updateSuggestions(immediate = false)
+                return
+            }
+
+            val ic = currentInputConnection ?: return
+            if (isTerminalOrRawInput()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                ic.commitText(sym, 1)
+            } else {
+                ic.beginBatchEdit()
+                try {
+                    var deleted = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        try {
+                            deleted = ic.deleteSurroundingTextInCodePoints(1, 0)
+                        } catch (_: Throwable) {}
+                    }
+                    if (!deleted) {
+                        try {
+                            deleted = ic.deleteSurroundingText(1, 0)
+                        } catch (_: Throwable) {}
+                    }
+                    if (!deleted) {
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                    }
+                    ic.commitText(sym, 1)
+                } finally {
+                    ic.endBatchEdit()
+                }
+            }
+            if (composingWord.isNotEmpty()) {
+                composingWord.deleteCharAt(composingWord.length - 1)
+            }
+            if (sym.length == 1 && !sym[0].isLetterOrDigit()) {
+                composingWord.clear()
+            } else {
+                composingWord.append(sym)
+            }
+            lastCommittedChar = sym.lastOrNull() ?: '\u0000'
+            updateSuggestions(immediate = false)
+        } catch (_: Throwable) {}
+    }
+
+    private fun computeBackwardWordSpanLength(text: String, wordCount: Int): Int {
+        if (text.isEmpty() || wordCount <= 0) return 0
+        var idx = text.length
+        var remaining = wordCount
+        while (remaining > 0 && idx > 0) {
+            // Skip trailing spaces/newlines attached to word
+            while (idx > 0 && text[idx - 1].isWhitespace()) {
+                idx--
+            }
+            if (idx == 0) break
+            // Consume whole word or punctuation token
+            val isWord = isWordChar(text[idx - 1])
+            while (idx > 0 && !text[idx - 1].isWhitespace() && isWordChar(text[idx - 1]) == isWord) {
+                idx--
+            }
+            remaining--
+        }
+        return text.length - idx
+    }
+
+    private fun handleSwipeBackspaceStep(deltaWords: Int) {
+        try {
+            if (isTerminalOrRawInput()) return
+
+            if (isTranslatePanelOpen) {
+                if (swipeDeleteWordsCount == 0 && deltaWords > 0) {
+                    val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
+                    swipeDeleteBaseBefore = translatePanelBuffer.substring(0, pos)
+                    swipeDeleteAnchorEnd = pos
+                }
+                swipeDeleteWordsCount = (swipeDeleteWordsCount + deltaWords).coerceAtLeast(0)
+                swipeDeleteSelectedLen = computeBackwardWordSpanLength(swipeDeleteBaseBefore, swipeDeleteWordsCount)
+                if (swipeDeleteSelectedLen > 0) {
+                    val preview = swipeDeleteBaseBefore.takeLast(swipeDeleteSelectedLen).trim().takeLast(18)
+                    candidate2?.text = "⌫ \"$preview\""
+                } else {
+                    candidate2?.text = ""
+                }
+                return
+            }
+
+            val ic = currentInputConnection ?: return
+            if (swipeDeleteWordsCount == 0 && deltaWords > 0) {
+                var fullBefore = ""
+                var anchorEnd = -1
+                try {
+                    val req = android.view.inputmethod.ExtractedTextRequest().apply {
+                        token = 0
+                        flags = 0
+                        hintMaxLines = 500
+                        hintMaxChars = 50000
+                    }
+                    val ext = ic.getExtractedText(req, 0)
+                    if (ext != null && ext.text != null) {
+                        anchorEnd = ext.selectionEnd.coerceIn(0, ext.text.length)
+                        val startSlice = (anchorEnd - 400).coerceAtLeast(0)
+                        fullBefore = ext.text.subSequence(startSlice, anchorEnd).toString()
+                    }
+                } catch (_: Throwable) {}
+                if (anchorEnd < 0) {
+                    fullBefore = ic.getTextBeforeCursor(400, 0)?.toString() ?: ""
+                }
+                swipeDeleteBaseBefore = fullBefore
+                swipeDeleteAnchorEnd = anchorEnd
+            }
+
+            swipeDeleteWordsCount = (swipeDeleteWordsCount + deltaWords).coerceAtLeast(0)
+            swipeDeleteSelectedLen = computeBackwardWordSpanLength(swipeDeleteBaseBefore, swipeDeleteWordsCount)
+
+            if (swipeDeleteAnchorEnd >= 0) {
+                val selStart = (swipeDeleteAnchorEnd - swipeDeleteSelectedLen).coerceAtLeast(0)
+                ic.setSelection(selStart, swipeDeleteAnchorEnd)
+            }
+
+            if (swipeDeleteSelectedLen > 0) {
+                val preview = swipeDeleteBaseBefore.takeLast(swipeDeleteSelectedLen).trim().replace("\n", " ").takeLast(18)
+                candidate1?.text = ""
+                candidate2?.text = "⌫ Hapus: \"$preview\""
+                candidate3?.text = "${swipeDeleteWordsCount} kata"
+            } else {
+                updateSuggestions(immediate = false)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun handleSwipeBackspaceCommit() {
+        try {
+            val delLen = swipeDeleteSelectedLen
+            val deletedSlice = if (delLen > 0 && delLen <= swipeDeleteBaseBefore.length) {
+                swipeDeleteBaseBefore.takeLast(delLen)
+            } else ""
+            val anchorEnd = swipeDeleteAnchorEnd
+
+            swipeDeleteWordsCount = 0
+            swipeDeleteBaseBefore = ""
+            swipeDeleteSelectedLen = 0
+            swipeDeleteAnchorEnd = -1
+
+            if (delLen <= 0) {
+                updateSuggestions(immediate = false)
+                return
+            }
+
+            if (isTranslatePanelOpen) {
+                val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
+                val safeDel = delLen.coerceAtMost(pos)
+                if (safeDel > 0) {
+                    translatePanelBuffer.delete(pos - safeDel, pos)
+                    translateCursorPosition = pos - safeDel
+                    updateTranslateInputBoxVisual()
+                }
+            } else {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    ic.beginBatchEdit()
+                    try {
+                        val selectedNow = ic.getSelectedText(0)
+                        if (!selectedNow.isNullOrEmpty() && anchorEnd >= 0) {
+                            ic.commitText("", 1)
+                        } else {
+                            val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                try { ic.deleteSurroundingTextInCodePoints(delLen, 0) } catch (_: Throwable) { false }
+                            } else false
+                            if (!ok) {
+                                ic.deleteSurroundingText(delLen, 0)
+                            }
+                        }
+                    } finally {
+                        ic.endBatchEdit()
+                    }
+                }
+            }
+
+            composingWord.clear()
+            lastCommittedChar = '\u0000'
+            if (deletedSlice.isNotEmpty()) {
+                lastDeletedUndoText = deletedSlice
+                lastDeletedUndoTimeMs = System.currentTimeMillis()
+                candidate1?.text = ""
+                candidate2?.text = "↩️ Urungkan"
+                candidate3?.text = "✕"
+            } else {
+                updateSuggestions(immediate = false)
+            }
+            updateAutoCapitalization()
+        } catch (_: Throwable) {}
+    }
+
+    private fun handleSwipeBackspaceCancel() {
+        try {
+            val anchorEnd = swipeDeleteAnchorEnd
+            swipeDeleteWordsCount = 0
+            swipeDeleteBaseBefore = ""
+            swipeDeleteSelectedLen = 0
+            swipeDeleteAnchorEnd = -1
+            if (anchorEnd >= 0 && !isTranslatePanelOpen && !isTerminalOrRawInput()) {
+                currentInputConnection?.setSelection(anchorEnd, anchorEnd)
+            }
+            updateSuggestions(immediate = false)
+        } catch (_: Throwable) {}
+    }
+
+    private fun handleTextEditLineBoundary(toEnd: Boolean, isSelecting: Boolean) {
+        try {
+            if (isTranslatePanelOpen) {
+                translateCursorPosition = if (toEnd) translatePanelBuffer.length else 0
+                updateTranslateInputBoxVisual()
+                return
+            }
+            val ic = currentInputConnection ?: return
+            if (!trackpadSessionActive) {
+                initTrackpadSession()
+            }
+            val targetPos = if (toEnd) {
+                val nextNl = trackpadFullText.indexOf('\n', trackpadCursorPos)
+                if (nextNl >= 0) nextNl else trackpadTextLength
+            } else {
+                val prevNl = trackpadFullText.lastIndexOf('\n', (trackpadCursorPos - 1).coerceAtLeast(0))
+                if (prevNl >= 0) prevNl + 1 else 0
+            }
+            if (isSelecting) {
+                if (trackpadAnchorPos < 0) trackpadAnchorPos = trackpadCursorPos
+                trackpadCursorPos = targetPos.coerceIn(0, trackpadTextLength)
+                ic.setSelection(minOf(trackpadAnchorPos, trackpadCursorPos), maxOf(trackpadAnchorPos, trackpadCursorPos))
+            } else {
+                trackpadAnchorPos = -1
+                trackpadCursorPos = targetPos.coerceIn(0, trackpadTextLength)
+                ic.setSelection(trackpadCursorPos, trackpadCursorPos)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun handleTextEditContextAction(actionId: Int) {
+        try {
+            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_RETURN)
+            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
+            val ic = currentInputConnection ?: return
+
+            if (actionId == android.R.id.selectAll) {
+                val ok = ic.performContextMenuAction(android.R.id.selectAll)
+                if (!ok) {
+                    initTrackpadSession()
+                    ic.setSelection(0, trackpadTextLength)
+                }
+                return
+            }
+
+            if (actionId == android.R.id.paste) {
+                val ok = ic.performContextMenuAction(android.R.id.paste)
+                if (!ok) {
+                    clipboardManager.fetchCurrentClip()
+                    val latest = clipboardManager.getItems().firstOrNull { !it.isImage && it.text.isNotEmpty() }?.text
+                    if (!latest.isNullOrEmpty()) {
+                        commitDirectText(latest)
+                    }
+                }
+                initTrackpadSession()
+                return
+            }
+
+            if (actionId == android.R.id.undo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val ok = ic.performContextMenuAction(android.R.id.undo)
+                if (!ok && !lastDeletedUndoText.isNullOrEmpty()) {
+                    val t = lastDeletedUndoText
+                    lastDeletedUndoText = null
+                    if (!t.isNullOrEmpty()) commitDirectText(t)
+                }
+                initTrackpadSession()
+                return
+            }
+
+            ic.performContextMenuAction(actionId)
+            if (actionId == android.R.id.cut || actionId == android.R.id.copy) {
+                suggestionHandler.postDelayed({ clipboardManager.fetchCurrentClip() }, 120L)
+            }
+            initTrackpadSession()
+        } catch (_: Throwable) {}
+    }
+
     private fun handleCharacterInput(charStr: String) {
         try {
             if (voiceDictationManager.isListening) {
                 voiceDictationManager.stopListening()
             }
+            lastDeletedUndoText = null
             lastKeyTypingTime = System.currentTimeMillis()
 
             // 1. Apple iOS Smart Punctuation (-- -> —, ... -> …, 1/2 -> ½, (c) -> ©)
@@ -2821,6 +3376,15 @@ class IosInputMethodService : InputMethodService() {
                 return
             }
 
+            // 0A-Undo. One-Tap Undo Pill right after Swipe-Backspace Word Delete
+            if (!lastDeletedUndoText.isNullOrEmpty() && (now - lastDeletedUndoTimeMs) < 9000L && currentWord.isEmpty()) {
+                suggestionGeneration.incrementAndGet()
+                candidate1?.text = ""
+                candidate2?.text = "↩️ Urungkan"
+                candidate3?.text = "✕"
+                return
+            }
+
             // 0B. Gboard-style Recent Screenshot Pill when input is empty & fresh screenshot exists
             val freshScreenshot = if (currentWord.isEmpty() && !isTerminalOrRawInput()) clipboardManager.getRecentScreenshot() else null
             if (freshScreenshot != null) {
@@ -3041,6 +3605,24 @@ class IosInputMethodService : InputMethodService() {
                 }
                 composingWord.clear()
                 updateSuggestions()
+                return
+            }
+
+            // Handle Swipe-Backspace Undo Pill ("↩️ Urungkan")
+            if (cleanCandidate == "↩️ Urungkan") {
+                val undoText = lastDeletedUndoText
+                lastDeletedUndoText = null
+                if (!undoText.isNullOrEmpty()) {
+                    commitDirectText(undoText)
+                } else {
+                    updateSuggestions(immediate = true)
+                }
+                return
+            }
+
+            if (cleanCandidate == "✕" && !lastDeletedUndoText.isNullOrEmpty()) {
+                lastDeletedUndoText = null
+                updateSuggestions(immediate = true)
                 return
             }
 

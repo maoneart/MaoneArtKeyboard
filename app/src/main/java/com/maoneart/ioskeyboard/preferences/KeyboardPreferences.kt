@@ -90,6 +90,26 @@ class KeyboardPreferences(context: Context) {
         get() = prefs.getBoolean("smart_punctuation_enabled", true)
         set(value) = prefs.edit().putBoolean("smart_punctuation_enabled", value).apply()
 
+    var isNumberRowEnabled: Boolean
+        get() = prefs.getBoolean("number_row_enabled", false)
+        set(value) = prefs.edit().putBoolean("number_row_enabled", value).apply()
+
+    var isLongPressSymbolEnabled: Boolean
+        get() = prefs.getBoolean("long_press_symbol_enabled", true)
+        set(value) = prefs.edit().putBoolean("long_press_symbol_enabled", value).apply()
+
+    var oneHandedMode: String
+        get() = prefs.getString("one_handed_mode", "off") ?: "off" // "off", "left", "right"
+        set(value) = prefs.edit().putString("one_handed_mode", value).apply()
+
+    var keyboardHeightScale: Int
+        get() = prefs.getInt("keyboard_height_scale", 100).coerceIn(85, 125)
+        set(value) = prefs.edit().putInt("keyboard_height_scale", value.coerceIn(85, 125)).apply()
+
+    var quickSnippetsJson: String
+        get() = prefs.getString("quick_snippets_json", "") ?: ""
+        set(value) = prefs.edit().putString("quick_snippets_json", value).apply()
+
     var appShortcutsJson: String
         get() = prefs.getString("app_shortcuts_json", "") ?: ""
         set(value) = prefs.edit().putString("app_shortcuts_json", value).apply()

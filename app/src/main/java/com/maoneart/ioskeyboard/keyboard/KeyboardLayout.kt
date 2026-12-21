@@ -144,6 +144,44 @@ class KeyboardLayout(private val context: Context) {
     private var onKeyActionCallback: ((String) -> Unit)? = null
     private var predictedNextChars: Set<Char> = emptySet()
     private var currentThemeMode: String = "auto"
+    private var longPressSymbolsActive: Boolean = true
+    private var numberRowActive: Boolean = false
+
+    private val secondaryKeyMap: Map<String, String> = mapOf(
+        "q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5",
+        "y" to "6", "u" to "7", "i" to "8", "o" to "9", "p" to "0",
+        "a" to "@", "s" to "#", "d" to "$", "f" to "_", "g" to "&",
+        "h" to "-", "j" to "+", "k" to "(", "l" to ")",
+        "z" to "*", "x" to "\"", "c" to "'", "v" to ":", "b" to ";",
+        "n" to "!", "m" to "?"
+    )
+
+    /**
+     * Zero-overhead TextView that paints a subtle top-right secondary symbol/digit hint
+     * directly in onDraw() — zero extra child Views, zero layout passes, 120 FPS safe.
+     */
+    private class KeyTextView(context: Context) : TextView(context) {
+        var secondaryHint: String? = null
+        private val hintPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.RIGHT
+            textSize = 8.5f * context.resources.displayMetrics.scaledDensity
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        private val hintPadX = 3.5f * context.resources.displayMetrics.density
+        private val hintPadY = 10f * context.resources.displayMetrics.density
+
+        fun setHintColor(color: Int) {
+            hintPaint.color = color
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val hint = secondaryHint ?: return
+            if (hint.isNotEmpty() && width > 0 && height > 0) {
+                canvas.drawText(hint, width - hintPadX, hintPadY, hintPaint)
+            }
+        }
+    }
 
     private class CenteredIconDrawable(
         private val icon: android.graphics.drawable.Drawable,
@@ -438,16 +476,23 @@ class KeyboardLayout(private val context: Context) {
         isSwipeEnabled: Boolean = true,
         isKeyPopupEnabled: Boolean = true,
         isDictationEnabled: Boolean = true,
+        isNumberRowEnabled: Boolean = false,
+        isLongPressSymbolEnabled: Boolean = true,
         onKeyAction: (String) -> Unit,
         onCursorMove: (Int, Int, Boolean) -> Unit = { _, _, _ -> },
         onSwipeComplete: (List<Char>) -> Unit = {},
         onSwipeHaptic: () -> Unit = {},
-        onSwipeLiveUpdate: (List<Char>) -> Unit = {}
+        onSwipeLiveUpdate: (List<Char>) -> Unit = {},
+        onSwipeBackspaceStep: (Int) -> Unit = {},
+        onSwipeBackspaceCommit: () -> Unit = {},
+        onSwipeBackspaceCancel: () -> Unit = {}
     ): View {
         letterKeyViews.clear()
         cachedHitBoxes = emptyList()
         onKeyActionCallback = onKeyAction
         currentThemeMode = themeMode
+        longPressSymbolsActive = isLongPressSymbolEnabled
+        numberRowActive = isNumberRowEnabled
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -513,15 +558,39 @@ class KeyboardLayout(private val context: Context) {
                 themeMode = themeMode,
                 activeLanguage = activeLanguage,
                 isDictationEnabled = isDictationEnabled,
+                isNumberRowEnabled = isNumberRowEnabled,
                 keyBg = keyBg,
                 specialKeyBg = specialKeyBg,
                 textColor = textColor,
                 specialTextColor = specialTextColor,
                 secondaryTextColor = secondaryTextColor,
                 onKeyAction = onKeyAction,
-                onCursorMove = onCursorMove
+                onCursorMove = onCursorMove,
+                onSwipeBackspaceStep = onSwipeBackspaceStep,
+                onSwipeBackspaceCommit = onSwipeBackspaceCommit,
+                onSwipeBackspaceCancel = onSwipeBackspaceCancel
             )
         } else {
+            // Optional Permanent Number Row (1-0)
+            if (isNumberRowEnabled) {
+                val numRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    isMotionEventSplittingEnabled = true
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        0,
+                        0.80f
+                    ).apply { setMargins(dp(2), dp(1), dp(2), dp(2)) }
+                }
+                for (digit in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
+                    val btn = createKeyButton(digit, 1.0f, keyBg, textColor, onKeyAction, baseChar = digit).apply {
+                        textSize = 16.5f
+                    }
+                    numRow.addView(btn)
+                }
+                root.addView(numRow)
+            }
+
             // Row 1
             val r1Layout = createRow(row1, isShifted, keyBg, textColor, onKeyAction)
         r1Layout.isMotionEventSplittingEnabled = true
@@ -575,7 +644,13 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(this) { onKeyAction("ACTION_BACKSPACE") }
+            setupRapidBackspaceTouch(
+                this,
+                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
+                onSwipeDeleteStep = onSwipeBackspaceStep,
+                onSwipeDeleteCommit = onSwipeBackspaceCommit,
+                onSwipeDeleteCancel = onSwipeBackspaceCancel
+            )
         }
         r3Layout.addView(btnBackspace)
         root.addView(r3Layout)
@@ -768,25 +843,29 @@ class KeyboardLayout(private val context: Context) {
         themeMode: String,
         activeLanguage: String,
         isDictationEnabled: Boolean,
+        isNumberRowEnabled: Boolean,
         keyBg: Int,
         specialKeyBg: Int,
         textColor: Int,
         specialTextColor: Int,
         secondaryTextColor: Int,
         onKeyAction: (String) -> Unit,
-        onCursorMove: (Int, Int, Boolean) -> Unit
+        onCursorMove: (Int, Int, Boolean) -> Unit,
+        onSwipeBackspaceStep: (Int) -> Unit = {},
+        onSwipeBackspaceCommit: () -> Unit = {},
+        onSwipeBackspaceCancel: () -> Unit = {}
     ) {
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
         val splitGapWeight = 1.35f
 
-        fun newSplitRow(): LinearLayout = LinearLayout(context).apply {
+        fun newSplitRow(weight: Float = 1.0f): LinearLayout = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             isMotionEventSplittingEnabled = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
-                1.0f
+                weight
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         }
 
@@ -794,6 +873,23 @@ class KeyboardLayout(private val context: Context) {
             row.addView(android.widget.Space(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
             })
+        }
+
+        // Optional Split Number Row: 1 2 3 4 5 | [gap] | 6 7 8 9 0
+        if (isNumberRowEnabled) {
+            val rNum = newSplitRow(0.78f)
+            for (d in listOf("1", "2", "3", "4", "5")) {
+                rNum.addView(createKeyButton(d, 1.0f, keyBg, textColor, onKeyAction, baseChar = d).apply {
+                    textSize = 15.5f
+                })
+            }
+            addSplitGap(rNum)
+            for (d in listOf("6", "7", "8", "9", "0")) {
+                rNum.addView(createKeyButton(d, 1.0f, keyBg, textColor, onKeyAction, baseChar = d).apply {
+                    textSize = 15.5f
+                })
+            }
+            root.addView(rNum)
         }
 
         // Row 1: q w e r t | [gap] | y u i o p
@@ -869,7 +965,13 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(this) { onKeyAction("ACTION_BACKSPACE") }
+            setupRapidBackspaceTouch(
+                this,
+                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
+                onSwipeDeleteStep = onSwipeBackspaceStep,
+                onSwipeDeleteCommit = onSwipeBackspaceCommit,
+                onSwipeDeleteCancel = onSwipeBackspaceCancel
+            )
         }
         r3.addView(btnBackspace)
         root.addView(r3)
@@ -1184,7 +1286,13 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(this) { onKeyAction("ACTION_BACKSPACE") }
+            setupRapidBackspaceTouch(
+                this,
+                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
+                onSwipeDeleteStep = onSwipeBackspaceStep,
+                onSwipeDeleteCommit = onSwipeBackspaceCommit,
+                onSwipeDeleteCancel = onSwipeBackspaceCancel
+            )
         }
         r3.addView(btnBackspace)
         root.addView(r3)
@@ -1484,7 +1592,13 @@ class KeyboardLayout(private val context: Context) {
             setColorFilter(specialTextColor)
             isClickable = true
             isFocusable = false
-            setupRapidBackspaceTouch(this) { onKeyAction("ACTION_BACKSPACE") }
+            setupRapidBackspaceTouch(
+                this,
+                onBackspace = { onKeyAction("ACTION_BACKSPACE") },
+                onSwipeDeleteStep = onSwipeBackspaceStep,
+                onSwipeDeleteCommit = onSwipeBackspaceCommit,
+                onSwipeDeleteCancel = onSwipeBackspaceCancel
+            )
         }
         r3.addView(btnBackspace)
         root.addView(r3)
@@ -2930,12 +3044,20 @@ class KeyboardLayout(private val context: Context) {
         val isOnePiece = (currentThemeMode == "onepiece")
         val charLower = (baseChar ?: label).lowercase()
         val isOnePieceSpecialIcon = isOnePiece && (charLower == "o" || charLower == "x")
+        val secChar = if (longPressSymbolsActive) secondaryKeyMap[charLower] else null
+        val showHint = secChar != null && !(numberRowActive && secChar.length == 1 && secChar[0].isDigit())
 
-        return TextView(context).apply {
+        return KeyTextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, keyBg)
             tag = label
+
+            if (showHint) {
+                secondaryHint = secChar
+                val hintAlpha = (Color.alpha(textColor) * 0.42f).toInt().coerceIn(80, 145)
+                setHintColor(Color.argb(hintAlpha, Color.red(textColor), Color.green(textColor), Color.blue(textColor)))
+            }
 
             if (isOnePieceSpecialIcon) {
                 val iconRes = if (charLower == "o") R.drawable.ic_onepiece_key_o else R.drawable.ic_onepiece_key_x
@@ -2966,7 +3088,13 @@ class KeyboardLayout(private val context: Context) {
             isHapticFeedbackEnabled = true
             val isLetter = label.length == 1 && label[0].isLetter()
             if (isLetter) {
-                setupLetterKeyTouch(this) {
+                setupLetterKeyTouch(
+                    view = this,
+                    secondaryChar = secChar,
+                    onLongPressSecondary = if (secChar != null) {
+                        { sym -> onKeyAction("ACTION_REPLACE_LAST:$sym") }
+                    } else null
+                ) {
                     val commitChar = (tag as? String) ?: text.toString()
                     onKeyAction(commitChar)
                 }
@@ -3237,11 +3365,20 @@ class KeyboardLayout(private val context: Context) {
         }
     }
 
-    // iOS Key Pop-up Preview Touch Handler (0ms Latency, Hardware Accelerated with Haptic Feedback & Multi-Touch)
+    // iOS Key Pop-up Preview Touch Handler (0ms Latency, Hardware Accelerated with Haptic Feedback, Multi-Touch & Long-Press Symbol)
     // Direct view isolation: each key manages ONLY its own pressed state to completely eliminate ghost presses & stuck "mendem" keys.
-    private fun setupLetterKeyTouch(view: TextView, onTrigger: () -> Unit) {
+    private fun setupLetterKeyTouch(
+        view: TextView,
+        secondaryChar: String? = null,
+        onLongPressSecondary: ((String) -> Unit)? = null,
+        onTrigger: () -> Unit
+    ) {
         view.isHapticFeedbackEnabled = true
         var watchdogRunnable: Runnable? = null
+        var longPressRunnable: Runnable? = null
+        var downX = 0f
+        var downY = 0f
+        val moveCancelDist = dp(24).toFloat()
 
         view.setOnTouchListener { v, event ->
             if (isSpaceTrackpadActive) {
@@ -3254,8 +3391,12 @@ class KeyboardLayout(private val context: Context) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     flushPendingSpaceIfNeeded()
                     watchdogRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable = null
                     v.isPressed = true
                     animateKeyPressDown(v)
+                    downX = event.x
+                    downY = event.y
 
                     try {
                         v.performHapticFeedback(
@@ -3268,20 +3409,56 @@ class KeyboardLayout(private val context: Context) {
                     popupController?.showPopupForKey(v, popupChar)
                     onTrigger()
 
-                    // Anti-mendem watchdog: auto-release pressed state after 180ms if Android drops ACTION_UP
+                    // Optional Long-Press secondary digit/symbol (340ms hold on single finger):
+                    // Keeps 0ms instant tap untouched, swaps last char with secondary symbol when deliberately held.
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN && secondaryChar != null && onLongPressSecondary != null) {
+                        val lp = Runnable {
+                            longPressRunnable = null
+                            if (v.isPressed) {
+                                try {
+                                    v.performHapticFeedback(
+                                        android.view.HapticFeedbackConstants.LONG_PRESS,
+                                        android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                    )
+                                } catch (_: Throwable) {}
+                                popupController?.showPopupForKey(v, secondaryChar)
+                                onLongPressSecondary(secondaryChar)
+                            }
+                        }
+                        longPressRunnable = lp
+                        v.postDelayed(lp, 340L)
+                    }
+
+                    // Anti-mendem watchdog: longer timeout when long-press is armed, auto-releases if Android drops ACTION_UP
+                    val watchdogDelay = if (secondaryChar != null && event.actionMasked == MotionEvent.ACTION_DOWN) 650L else 180L
                     val r = Runnable {
+                        longPressRunnable?.let { v.removeCallbacks(it) }
+                        longPressRunnable = null
                         v.isPressed = false
                         animateKeyRelease(v)
                         popupController?.hidePopup(v, delayed = false)
                     }
                     watchdogRunnable = r
-                    v.postDelayed(r, 180L)
+                    v.postDelayed(r, watchdogDelay)
 
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (longPressRunnable != null) {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (dx * dx + dy * dy > moveCancelDist * moveCancelDist) {
+                            longPressRunnable?.let { v.removeCallbacks(it) }
+                            longPressRunnable = null
+                        }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     watchdogRunnable = null
+                    longPressRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable = null
                     v.isPressed = false
                     animateKeyRelease(v)
                     popupController?.hidePopup(v, delayed = true)
@@ -3290,6 +3467,8 @@ class KeyboardLayout(private val context: Context) {
                 MotionEvent.ACTION_CANCEL -> {
                     watchdogRunnable?.let { v.removeCallbacks(it) }
                     watchdogRunnable = null
+                    longPressRunnable?.let { v.removeCallbacks(it) }
+                    longPressRunnable = null
                     v.isPressed = false
                     animateKeyRelease(v)
                     popupController?.hidePopup(v, delayed = false)
@@ -3478,13 +3657,24 @@ class KeyboardLayout(private val context: Context) {
         }
     }
 
-    // High-Speed Auto Repeat Backspace ("Hapus Ngebut" with Multi-Touch + Safety Release Watchdog)
-    private fun setupRapidBackspaceTouch(view: View, onBackspace: () -> Unit) {
+    // High-Speed Auto Repeat Backspace ("Hapus Ngebut") + Swipe-Left Word Delete Gesture
+    private fun setupRapidBackspaceTouch(
+        view: View,
+        onBackspace: () -> Unit,
+        onSwipeDeleteStep: ((Int) -> Unit)? = null,
+        onSwipeDeleteCommit: (() -> Unit)? = null,
+        onSwipeDeleteCancel: (() -> Unit)? = null
+    ) {
         view.isHapticFeedbackEnabled = true
         val handler = Handler(Looper.getMainLooper())
         var repeatRunnable: Runnable? = null
         var deleteCount = 0
         var activePointerId = -1
+        var downRawX = 0f
+        var isSwipeDeleting = false
+        var lastSwipeSteps = 0
+        val swipeStartThreshold = dp(22).toFloat()
+        val swipeStepPx = dp(22).toFloat()
 
         fun cancelRepeat(v: View) {
             v.isPressed = false
@@ -3492,6 +3682,8 @@ class KeyboardLayout(private val context: Context) {
             repeatRunnable?.let { handler.removeCallbacks(it) }
             repeatRunnable = null
             activePointerId = -1
+            isSwipeDeleting = false
+            lastSwipeSteps = 0
         }
 
         view.setOnTouchListener { v, event ->
@@ -3508,6 +3700,9 @@ class KeyboardLayout(private val context: Context) {
                     v.isPressed = true
                     animateKeyPressDown(v)
                     activePointerId = event.getPointerId(0)
+                    downRawX = event.rawX
+                    isSwipeDeleting = false
+                    lastSwipeSteps = 0
                     deleteCount = 0
                     try {
                         v.performHapticFeedback(
@@ -3521,6 +3716,7 @@ class KeyboardLayout(private val context: Context) {
                     // 2. Start repeating delete job
                     val r = object : Runnable {
                         override fun run() {
+                            if (isSwipeDeleting) return
                             deleteCount++
                             try {
                                 v.performHapticFeedback(
@@ -3538,6 +3734,43 @@ class KeyboardLayout(private val context: Context) {
                     handler.postDelayed(r, 320L)
                     true
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    if (onSwipeDeleteStep != null && activePointerId != -1) {
+                        val deltaLeft = downRawX - event.rawX
+                        if (!isSwipeDeleting && deltaLeft >= swipeStartThreshold) {
+                            repeatRunnable?.let { handler.removeCallbacks(it) }
+                            repeatRunnable = null
+                            isSwipeDeleting = true
+                            lastSwipeSteps = 1
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            try {
+                                v.performHapticFeedback(
+                                    android.view.HapticFeedbackConstants.LONG_PRESS,
+                                    android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                )
+                            } catch (_: Throwable) {}
+                            onSwipeDeleteStep(1)
+                        } else if (isSwipeDeleting) {
+                            val targetSteps = if (deltaLeft < swipeStartThreshold * 0.45f) {
+                                0
+                            } else {
+                                (((deltaLeft - swipeStartThreshold).coerceAtLeast(0f)) / swipeStepPx).toInt() + 1
+                            }
+                            if (targetSteps != lastSwipeSteps) {
+                                val diff = targetSteps - lastSwipeSteps
+                                lastSwipeSteps = targetSteps
+                                try {
+                                    v.performHapticFeedback(
+                                        android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                                        android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                    )
+                                } catch (_: Throwable) {}
+                                onSwipeDeleteStep(diff)
+                            }
+                        }
+                    }
+                    true
+                }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     // Secondary finger touch shouldn't restart or interfere with repeating backspace
                     true
@@ -3545,12 +3778,33 @@ class KeyboardLayout(private val context: Context) {
                 MotionEvent.ACTION_POINTER_UP -> {
                     val pIdx = event.actionIndex
                     if (event.getPointerId(pIdx) == activePointerId) {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        val wasSwipe = isSwipeDeleting
+                        val steps = lastSwipeSteps
                         cancelRepeat(v)
+                        if (wasSwipe) {
+                            if (steps > 0) onSwipeDeleteCommit?.invoke() else onSwipeDeleteCancel?.invoke()
+                        }
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    val wasSwipe = isSwipeDeleting
+                    val steps = lastSwipeSteps
                     cancelRepeat(v)
+                    if (wasSwipe) {
+                        if (steps > 0) onSwipeDeleteCommit?.invoke() else onSwipeDeleteCancel?.invoke()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    val wasSwipe = isSwipeDeleting
+                    cancelRepeat(v)
+                    if (wasSwipe) {
+                        onSwipeDeleteCancel?.invoke()
+                    }
                     true
                 }
                 else -> false
@@ -3568,9 +3822,13 @@ class KeyboardLayout(private val context: Context) {
         isDark: Boolean,
         themeMode: String = "auto",
         shortcuts: List<AppShortcutItem>,
+        oneHandedMode: String = "off",
         onLaunchApp: (String) -> Unit,
         onOpenAppPicker: () -> Unit,
         onOpenSettings: () -> Unit,
+        onOpenTextEdit: () -> Unit = {},
+        onOpenSnippets: () -> Unit = {},
+        onToggleOneHanded: () -> Unit = {},
         onCloseAction: () -> Unit
     ): View {
         val root = FrameLayout(context).apply {
@@ -3709,6 +3967,52 @@ class KeyboardLayout(private val context: Context) {
         btnClose.addView(tvClose)
         headerRow.addView(btnClose)
         mainLayout.addView(headerRow)
+
+        // Pro Tools Quick Action Strip (Text Edit Pro, Quick Snippets, One-Handed Mode)
+        val toolsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(34)
+            ).apply { setMargins(0, 0, 0, dp(6)) }
+        }
+        val oneHandLabel = when (oneHandedMode) {
+            "right" -> "🤚 Kanan"
+            "left" -> "🤚 Kiri"
+            else -> "🤚 1 Tangan"
+        }
+        val proTools = listOf(
+            Triple("✂️ Edit Teks", false, onOpenTextEdit),
+            Triple("💬 Balasan", false, onOpenSnippets),
+            Triple(oneHandLabel, oneHandedMode != "off", onToggleOneHanded)
+        )
+        for ((idx, tool) in proTools.withIndex()) {
+            val (label, isActive, action) = tool
+            val chip = TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply {
+                    setMargins(if (idx == 0) 0 else dp(3), 0, if (idx == proTools.lastIndex) 0 else dp(3), 0)
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(9).toFloat()
+                    setColor(if (isActive) Color.parseColor("#007AFF") else surfaceColor)
+                }
+                text = label
+                setTextColor(if (isActive) Color.WHITE else textColor)
+                textSize = 11.5f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                isClickable = true
+                isFocusable = false
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    action()
+                }
+            }
+            toolsRow.addView(chip)
+        }
+        mainLayout.addView(toolsRow)
 
         // Grid of Apps in a Smooth ScrollView
         val scrollView = ScrollView(context).apply {
@@ -4121,6 +4425,536 @@ class KeyboardLayout(private val context: Context) {
         mainLayout.addView(scrollView)
         root.addView(mainLayout)
 
+        return root
+    }
+
+    // --- 5. PRO TEXT EDITING PANEL (D-Pad 4 Arah, Pilih/Seleksi, Pilih Semua, Salin, Potong, Tempel, Undo/Redo) ---
+    fun createTextEditView(
+        isDark: Boolean,
+        themeMode: String = "auto",
+        onMoveCursor: (dx: Int, dy: Int, isSelecting: Boolean) -> Unit,
+        onLineBoundary: (toEnd: Boolean, isSelecting: Boolean) -> Unit,
+        onSelectAll: () -> Unit,
+        onCopy: () -> Unit,
+        onCut: () -> Unit,
+        onPaste: () -> Unit,
+        onUndo: () -> Unit,
+        onRedo: () -> Unit,
+        onBackspace: () -> Unit,
+        onOpenSnippets: () -> Unit,
+        onCloseAction: () -> Unit
+    ): View {
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+        val keyBg = when {
+            isOnePiece -> R.drawable.key_bg_onepiece
+            isWoody -> R.drawable.key_bg_woody
+            isDark -> R.drawable.key_bg_ios_dark
+            else -> R.drawable.key_bg_ios_light
+        }
+        val specialKeyBg = when {
+            isOnePiece -> R.drawable.key_bg_onepiece_special
+            isWoody -> R.drawable.key_bg_woody_special
+            isDark -> R.drawable.key_bg_special_dark
+            else -> R.drawable.key_bg_special_light
+        }
+        val actionKeyBg = when {
+            isOnePiece -> R.drawable.key_bg_onepiece_action
+            isWoody -> R.drawable.key_bg_woody_action
+            else -> R.drawable.key_bg_blue
+        }
+        val textColor = when {
+            isOnePiece -> Color.parseColor("#FFF2D6")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark -> Color.WHITE
+            else -> Color.BLACK
+        }
+        val specialTextColor = when {
+            isOnePiece -> Color.parseColor("#FFE082")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark -> Color.WHITE
+            else -> Color.BLACK
+        }
+
+        var isSelectMode = false
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            isMotionEventSplittingEnabled = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+
+        fun makeActionKey(
+            label: String,
+            bgRes: Int = keyBg,
+            txtColor: Int = textColor,
+            sizeSp: Float = 13f,
+            weight: Float = 1.0f,
+            onTap: () -> Unit
+        ): TextView {
+            return TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                    .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
+                background = ContextCompat.getDrawable(context, bgRes)
+                text = label
+                setTextColor(txtColor)
+                textSize = sizeSp
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                isClickable = true
+                isFocusable = false
+                setupInstantTouch(this, onTap)
+            }
+        }
+
+        fun makeRepeatableArrowKey(label: String, dx: Int, dy: Int, weight: Float = 1.0f): TextView {
+            val tv = TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                    .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
+                background = ContextCompat.getDrawable(context, keyBg)
+                text = label
+                setTextColor(textColor)
+                textSize = 18f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                isClickable = true
+                isFocusable = false
+            }
+            val handler = Handler(Looper.getMainLooper())
+            var rep: Runnable? = null
+            tv.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        rep?.let { handler.removeCallbacks(it) }
+                        v.isPressed = true
+                        animateKeyPressDown(v)
+                        try {
+                            v.performHapticFeedback(
+                                android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                                android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                            )
+                        } catch (_: Throwable) {}
+                        onMoveCursor(dx, dy, isSelectMode)
+                        val r = object : Runnable {
+                            override fun run() {
+                                try {
+                                    v.performHapticFeedback(
+                                        android.view.HapticFeedbackConstants.KEYBOARD_TAP,
+                                        android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING or android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                    )
+                                } catch (_: Throwable) {}
+                                onMoveCursor(dx, dy, isSelectMode)
+                                handler.postDelayed(this, 65L)
+                            }
+                        }
+                        rep = r
+                        handler.postDelayed(r, 280L)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                        rep?.let { handler.removeCallbacks(it) }
+                        rep = null
+                        v.isPressed = false
+                        animateKeyRelease(v)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            return tv
+        }
+
+        // Row 1: Pilih Semua | ⇤ | ▲ | ⇥ | Salin
+        val r1 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f)
+        }
+        r1.addView(makeActionKey("Pilih Semua", specialKeyBg, specialTextColor, 11.5f, 1.25f) { onSelectAll() })
+        r1.addView(makeActionKey("⇤", specialKeyBg, specialTextColor, 16f, 0.85f) { onLineBoundary(false, isSelectMode) })
+        r1.addView(makeRepeatableArrowKey("▲", 0, -1, 1.1f))
+        r1.addView(makeActionKey("⇥", specialKeyBg, specialTextColor, 16f, 0.85f) { onLineBoundary(true, isSelectMode) })
+        r1.addView(makeActionKey("Salin", specialKeyBg, specialTextColor, 12.5f, 1.25f) { onCopy() })
+        root.addView(r1)
+
+        // Row 2: Pilih (Toggle) | ◀ | ▼ | ▶ | Potong
+        val r2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f)
+        }
+        lateinit var btnSelectToggle: TextView
+        btnSelectToggle = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f)
+                .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
+            background = ContextCompat.getDrawable(context, specialKeyBg)
+            text = "Pilih"
+            setTextColor(specialTextColor)
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = false
+            setupInstantTouch(this) {
+                isSelectMode = !isSelectMode
+                btnSelectToggle.background = ContextCompat.getDrawable(context, if (isSelectMode) actionKeyBg else specialKeyBg)
+                btnSelectToggle.setTextColor(if (isSelectMode) Color.WHITE else specialTextColor)
+                btnSelectToggle.text = if (isSelectMode) "Blok ✓" else "Pilih"
+            }
+        }
+        r2.addView(btnSelectToggle)
+        r2.addView(makeRepeatableArrowKey("◀", -1, 0, 0.95f))
+        r2.addView(makeRepeatableArrowKey("▼", 0, 1, 0.90f))
+        r2.addView(makeRepeatableArrowKey("▶", 1, 0, 0.95f))
+        r2.addView(makeActionKey("Potong", specialKeyBg, specialTextColor, 12.5f, 1.25f) { onCut() })
+        root.addView(r2)
+
+        // Row 3: ↩ Undo | ↪ Redo | Tempel | Backspace
+        val r3 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f)
+        }
+        r3.addView(makeActionKey("↩ Undo", keyBg, textColor, 12.5f, 1.2f) { onUndo() })
+        r3.addView(makeActionKey("↪ Redo", keyBg, textColor, 12.5f, 1.2f) { onRedo() })
+        r3.addView(makeActionKey("Tempel", actionKeyBg, Color.WHITE, 13f, 1.45f) { onPaste() })
+        val btnBack = ImageButton(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
+                .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
+            background = ContextCompat.getDrawable(context, specialKeyBg)
+            setImageResource(R.drawable.ic_backspace)
+            setColorFilter(specialTextColor)
+            isClickable = true
+            isFocusable = false
+            setupRapidBackspaceTouch(this, onBackspace = onBackspace)
+        }
+        r3.addView(btnBack)
+        root.addView(r3)
+
+        // Row 4: ABC | 💬 Balasan Cepat | Selesai
+        val r4 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.90f)
+        }
+        r4.addView(makeActionKey("ABC", specialKeyBg, specialTextColor, 14f, 1.4f) { onCloseAction() })
+        r4.addView(makeActionKey("💬 Balasan Cepat", keyBg, textColor, 12.5f, 2.2f) { onOpenSnippets() })
+        r4.addView(makeActionKey("Selesai", actionKeyBg, Color.WHITE, 13.5f, 1.4f) { onCloseAction() })
+        root.addView(r4)
+
+        return root
+    }
+
+    // --- 6. QUICK SNIPPETS / TEMPLATE BALASAN CEPAT PANEL ---
+    fun createSnippetsView(
+        isDark: Boolean,
+        themeMode: String = "auto",
+        snippets: List<com.maoneart.ioskeyboard.shortcut.QuickSnippet>,
+        latestClipPreview: String?,
+        onInsertSnippet: (String) -> Unit,
+        onSaveClipboardAsSnippet: () -> Unit,
+        onDeleteSnippet: (String) -> Unit,
+        onOpenManageSettings: () -> Unit,
+        onOpenTextEdit: () -> Unit,
+        onCloseAction: () -> Unit
+    ): View {
+        val root = FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+        val textColor = when {
+            isOnePiece -> Color.parseColor("#FFE082")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark -> Color.WHITE
+            else -> Color.parseColor("#000000")
+        }
+        val subtextColor = when {
+            isOnePiece -> Color.parseColor("#C4A587")
+            isWoody -> Color.parseColor("#C4A587")
+            isDark -> Color.parseColor("#AEAEB2")
+            else -> Color.parseColor("#636366")
+        }
+        val cardBg = when {
+            isOnePiece -> Color.parseColor("#992A0E06")
+            isWoody -> Color.parseColor("#4D1A0E08")
+            isDark -> Color.parseColor("#2C2C2E")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val pillBg = when {
+            isOnePiece -> Color.parseColor("#CC2A0E06")
+            isWoody -> Color.parseColor("#4D1A0E08")
+            isDark -> Color.parseColor("#3A3A3C")
+            else -> Color.parseColor("#E5E5EA")
+        }
+
+        var modalOverlay: FrameLayout? = null
+        fun hideModal() {
+            modalOverlay?.let { root.removeView(it) }
+            modalOverlay = null
+        }
+
+        fun showDeleteSnippetModal(snippet: com.maoneart.ioskeyboard.shortcut.QuickSnippet) {
+            hideModal()
+            val overlay = FrameLayout(context).apply {
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                setBackgroundColor(Color.parseColor("#99000000"))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { hideModal() }
+            }
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                ).apply { setMargins(dp(24), 0, dp(24), 0) }
+                background = ContextCompat.getDrawable(context, if (isDark) R.drawable.key_bg_special_dark else R.drawable.card_bg_ios)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                isClickable = true
+            }
+            card.addView(TextView(context).apply {
+                text = "Hapus Template?"
+                textSize = 15f
+                setTextColor(if (isDark) Color.WHITE else Color.BLACK)
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+            })
+            card.addView(TextView(context).apply {
+                text = "\"${snippet.title}\" akan dihapus permanen."
+                textSize = 12f
+                setTextColor(if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#636366"))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            // Symmetrical 2-column action grid (MaoneArt Glassmorphism Modal standard)
+            val btnRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40))
+            }
+            btnRow.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply { setMargins(0, 0, dp(6), 0) }
+                background = ContextCompat.getDrawable(context, if (isDark) R.drawable.key_bg_ios_dark else R.drawable.key_bg_special_light)
+                text = "Batal"
+                setTextColor(if (isDark) Color.WHITE else Color.BLACK)
+                textSize = 13.5f
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = false
+                setupInstantTouch(this) { hideModal() }
+            })
+            btnRow.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply { setMargins(dp(6), 0, 0, 0) }
+                background = ContextCompat.getDrawable(context, if (isDark) R.drawable.key_bg_ios_dark else R.drawable.key_bg_special_light)
+                text = "🗑️ Hapus"
+                setTextColor(Color.parseColor("#FF3B30"))
+                textSize = 13.5f
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = false
+                setupInstantTouch(this) {
+                    hideModal()
+                    onDeleteSnippet(snippet.id)
+                }
+            })
+            card.addView(btnRow)
+            overlay.addView(card)
+            modalOverlay = overlay
+            root.addView(overlay)
+        }
+
+        val mainLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+
+        // Header Row
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)).apply {
+                setMargins(0, 0, 0, dp(4))
+            }
+        }
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "💬 Balasan Cepat"
+            setTextColor(textColor)
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        if (!latestClipPreview.isNullOrBlank()) {
+            header.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(13).toFloat()
+                    setColor(Color.parseColor("#007AFF"))
+                }
+                setPadding(dp(10), 0, dp(10), 0)
+                gravity = Gravity.CENTER
+                text = "+ Clipboard"
+                setTextColor(Color.WHITE)
+                textSize = 11f
+                setTypeface(typeface, Typeface.BOLD)
+                isClickable = true
+                isFocusable = false
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    onSaveClipboardAsSnippet()
+                }
+            })
+        }
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(13).toFloat()
+                setColor(pillBg)
+            }
+            setPadding(dp(9), 0, dp(9), 0)
+            gravity = Gravity.CENTER
+            text = "✂️ Edit"
+            setTextColor(textColor)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            isClickable = true
+            isFocusable = false
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onOpenTextEdit()
+            }
+        })
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { setMargins(0, 0, dp(5), 0) }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(pillBg)
+            }
+            gravity = Gravity.CENTER
+            text = "⚙"
+            setTextColor(textColor)
+            textSize = 13f
+            isClickable = true
+            isFocusable = false
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onOpenManageSettings()
+            }
+        })
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(pillBg)
+            }
+            gravity = Gravity.CENTER
+            text = "✕"
+            setTextColor(textColor)
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+            isClickable = true
+            isFocusable = false
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onCloseAction()
+            }
+        })
+        mainLayout.addView(header)
+
+        // Scrollable 2-Column Cards Grid
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+        }
+        val grid = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        if (snippets.isEmpty()) {
+            grid.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(100))
+                gravity = Gravity.CENTER
+                text = "Belum ada template.\nKetuk ⚙ untuk tambah atau salin teks lalu ketuk + Clipboard."
+                setTextColor(subtextColor)
+                textSize = 12.5f
+            })
+        } else {
+            val cols = if (isLandscape) 3 else 2
+            for (rowItems in snippets.chunked(cols)) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(0, dp(2), 0, dp(4)) }
+                }
+                for (snip in rowItems) {
+                    val card = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
+                            .apply { setMargins(dp(3), 0, dp(3), 0) }
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(10).toFloat()
+                            setColor(cardBg)
+                        }
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        isClickable = true
+                        isFocusable = false
+                        setOnClickListener {
+                            it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            onInsertSnippet(snip.content)
+                        }
+                        setOnLongClickListener {
+                            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            showDeleteSnippetModal(snip)
+                            true
+                        }
+                    }
+                    card.addView(TextView(context).apply {
+                        text = snip.title
+                        setTextColor(textColor)
+                        textSize = 12.5f
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    card.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                            .apply { setMargins(0, dp(2), 0, 0) }
+                        text = snip.content
+                        setTextColor(subtextColor)
+                        textSize = 11f
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    row.addView(card)
+                }
+                repeat(cols - rowItems.size) {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1.0f).apply { setMargins(dp(3), 0, dp(3), 0) }
+                    })
+                }
+                grid.addView(row)
+            }
+        }
+
+        scroll.addView(grid)
+        mainLayout.addView(scroll)
+        root.addView(mainLayout)
         return root
     }
 

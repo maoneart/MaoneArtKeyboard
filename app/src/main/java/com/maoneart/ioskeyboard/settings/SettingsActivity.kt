@@ -45,6 +45,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvSelectBadge: TextView
 
     private lateinit var tvCurrentTheme: TextView
+    private lateinit var tvOneHandedMode: TextView
+    private lateinit var tvKeyboardHeight: TextView
+    private lateinit var seekBarKeyboardHeight: SeekBar
     private lateinit var tvSoundProfile: TextView
     private lateinit var tvSoundVolume: TextView
     private lateinit var seekBarSoundVolume: SeekBar
@@ -63,6 +66,10 @@ class SettingsActivity : AppCompatActivity() {
 
         initViews()
         bindData()
+
+        if (intent?.getBooleanExtra("open_snippets", false) == true) {
+            window.decorView.post { showQuickSnippetsDialog() }
+        }
     }
 
     override fun onDestroy() {
@@ -93,6 +100,12 @@ class SettingsActivity : AppCompatActivity() {
         val rowTheme = findViewById<LinearLayout>(R.id.rowTheme)
         tvCurrentTheme = findViewById(R.id.tvCurrentTheme)
         val switchKeyPopup = findViewById<SwitchMaterial>(R.id.switchKeyPopup)
+        val switchNumberRow = findViewById<SwitchMaterial>(R.id.switchNumberRow)
+        val switchLongPressSymbol = findViewById<SwitchMaterial>(R.id.switchLongPressSymbol)
+        val rowOneHandedMode = findViewById<LinearLayout>(R.id.rowOneHandedMode)
+        tvOneHandedMode = findViewById(R.id.tvOneHandedMode)
+        tvKeyboardHeight = findViewById(R.id.tvKeyboardHeight)
+        seekBarKeyboardHeight = findViewById(R.id.seekBarKeyboardHeight)
 
         val switchSound = findViewById<SwitchMaterial>(R.id.switchSound)
         val rowSoundProfile = findViewById<LinearLayout>(R.id.rowSoundProfile)
@@ -136,6 +149,32 @@ class SettingsActivity : AppCompatActivity() {
         switchKeyPopup.setOnCheckedChangeListener { _, isChecked ->
             prefs.isKeyPopupEnabled = isChecked
         }
+
+        switchNumberRow?.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isNumberRowEnabled = isChecked
+        }
+
+        switchLongPressSymbol?.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isLongPressSymbolEnabled = isChecked
+        }
+
+        rowOneHandedMode?.setOnClickListener {
+            showOneHandedModeDialog()
+        }
+
+        seekBarKeyboardHeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val pct = (85 + progress).coerceIn(85, 125)
+                    prefs.keyboardHeightScale = pct
+                    updateKeyboardHeightLabel()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                try { audioPreview.previewHapticFeedback(seekBar) } catch (_: Throwable) {}
+            }
+        })
 
         switchSound.setOnCheckedChangeListener { _, isChecked ->
             prefs.isSoundEnabled = isChecked
@@ -216,6 +255,10 @@ class SettingsActivity : AppCompatActivity() {
             showTextReplacementDialog()
         }
 
+        findViewById<LinearLayout>(R.id.rowQuickSnippets)?.setOnClickListener {
+            showQuickSnippetsDialog()
+        }
+
         findViewById<SwitchMaterial>(R.id.switchSwipeTyping)?.setOnCheckedChangeListener { _, isChecked ->
             prefs.isSwipeTypingEnabled = isChecked
         }
@@ -251,6 +294,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun bindData() {
         updateThemeLabel()
+        updateOneHandedLabel()
+        updateKeyboardHeightLabel()
         updateSoundProfileLabel()
         updateSoundVolumeLabel()
         updateHapticStrengthLabel()
@@ -259,6 +304,8 @@ class SettingsActivity : AppCompatActivity() {
         updateSetupCards()
 
         findViewById<SwitchMaterial>(R.id.switchKeyPopup).isChecked = prefs.isKeyPopupEnabled
+        findViewById<SwitchMaterial>(R.id.switchNumberRow)?.isChecked = prefs.isNumberRowEnabled
+        findViewById<SwitchMaterial>(R.id.switchLongPressSymbol)?.isChecked = prefs.isLongPressSymbolEnabled
         findViewById<SwitchMaterial>(R.id.switchSound).isChecked = prefs.isSoundEnabled
         findViewById<SwitchMaterial>(R.id.switchHaptic).isChecked = prefs.isHapticEnabled
         findViewById<SwitchMaterial>(R.id.switchAutoCapitalization)?.isChecked = prefs.isAutoCapitalizationEnabled
@@ -1360,6 +1407,208 @@ class SettingsActivity : AppCompatActivity() {
             setOnClickListener { dialog.dismiss() }
         }
         rootCard.addView(btnClose)
+
+        dialog.setContentView(rootCard)
+        val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(dialogWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        try {
+            dialog.show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun updateOneHandedLabel() {
+        tvOneHandedMode.text = when (prefs.oneHandedMode) {
+            "right" -> "Tangan Kanan"
+            "left" -> "Tangan Kiri"
+            else -> "Nonaktif"
+        }
+    }
+
+    private fun updateKeyboardHeightLabel() {
+        val pct = prefs.keyboardHeightScale.coerceIn(85, 125)
+        val tag = when {
+            pct <= 92 -> "Ringkas"
+            pct >= 115 -> "Ekstra Lega"
+            pct >= 106 -> "Lega"
+            else -> "Normal"
+        }
+        tvKeyboardHeight.text = "$tag ($pct%)"
+        seekBarKeyboardHeight.progress = (pct - 85).coerceIn(0, 40)
+    }
+
+    private fun showOneHandedModeDialog() {
+        if (isFinishing || isDestroyed) return
+        val values = arrayOf("off", "right", "left")
+        val labels = arrayOf("Nonaktif (Lebar Penuh)", "Tangan Kanan (Geser Kanan)", "Tangan Kiri (Geser Kiri)")
+        val curIdx = values.indexOf(prefs.oneHandedMode).let { if (it >= 0) it else 0 }
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Mode Satu Tangan")
+                .setSingleChoiceItems(labels, curIdx) { dialog, which ->
+                    prefs.oneHandedMode = values[which]
+                    updateOneHandedLabel()
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun showQuickSnippetsDialog() {
+        if (isFinishing || isDestroyed) return
+        val snippetMgr = com.maoneart.ioskeyboard.shortcut.QuickSnippetManager(prefs)
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        val rootCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_modal)
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        rootCard.addView(TextView(this).apply {
+            text = "💬 Template Balasan Cepat"
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+        })
+        rootCard.addView(TextView(this).apply {
+            text = "Simpan alamat, rekening, atau teks balasan chat favorit agar bisa dikirim 1-tap langsung dari keyboard."
+            textSize = 12f
+            setTextColor(Color.parseColor("#6B7280"))
+            setPadding(0, dp(3), 0, dp(10))
+        })
+
+        val etTitle = EditText(this).apply {
+            hint = "Judul singkat (mis. 💳 BCA / 🏠 Alamat)"
+            textSize = 13.5f
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 0, 0, dp(6))
+            }
+        }
+        rootCard.addView(etTitle)
+
+        val etContent = EditText(this).apply {
+            hint = "Isi template balasan..."
+            textSize = 13.5f
+            minLines = 2
+            maxLines = 4
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 0, 0, dp(8))
+            }
+        }
+        rootCard.addView(etContent)
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun refreshList() {
+            listContainer.removeAllViews()
+            val items = snippetMgr.getSnippets()
+            for (snip in items) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+                    setPadding(dp(12), dp(8), dp(10), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(0, 0, 0, dp(6))
+                    }
+                }
+                val textCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                textCol.addView(TextView(this).apply {
+                    text = snip.title
+                    textSize = 13.5f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#111827"))
+                })
+                textCol.addView(TextView(this).apply {
+                    text = snip.content
+                    textSize = 12f
+                    maxLines = 2
+                    setTextColor(Color.parseColor("#4B5563"))
+                })
+                row.addView(textCol)
+
+                val btnDel = TextView(this).apply {
+                    text = "🗑️"
+                    textSize = 15f
+                    setPadding(dp(8), dp(4), dp(4), dp(4))
+                    isClickable = true
+                    setOnClickListener {
+                        snippetMgr.deleteSnippet(snip.id)
+                        refreshList()
+                    }
+                }
+                row.addView(btnDel)
+                listContainer.addView(row)
+            }
+        }
+        refreshList()
+
+        // Symmetrical 2-column action buttons (Simpan | Tutup)
+        val btnActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                setMargins(0, 0, 0, dp(10))
+            }
+        }
+        btnActionRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(5), 0) }
+            text = "Tutup"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.key_bg_special_light)
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        })
+        btnActionRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(5), 0, 0, 0) }
+            text = "+ Simpan"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_apple_action)
+            isClickable = true
+            setOnClickListener {
+                val titleStr = etTitle.text.toString().trim()
+                val contentStr = etContent.text.toString().trim()
+                if (contentStr.isEmpty()) {
+                    Toast.makeText(this@SettingsActivity, "Isi template tidak boleh kosong", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                snippetMgr.addSnippet(titleStr, contentStr)
+                etTitle.setText("")
+                etContent.setText("")
+                refreshList()
+                Toast.makeText(this@SettingsActivity, "Template tersimpan!", Toast.LENGTH_SHORT).show()
+            }
+        })
+        rootCard.addView(btnActionRow)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
+        }
+        scroll.addView(listContainer)
+        rootCard.addView(scroll)
 
         dialog.setContentView(rootCard)
         val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
