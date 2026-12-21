@@ -147,9 +147,20 @@ class KeyboardLayout(private val context: Context) {
     private var longPressSymbolsActive: Boolean = true
     private var numberRowActive: Boolean = false
 
+    // Secondary long-press map when Number Row is OFF (Q-P act as 1-0)
     private val secondaryKeyMap: Map<String, String> = mapOf(
         "q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5",
         "y" to "6", "u" to "7", "i" to "8", "o" to "9", "p" to "0",
+        "a" to "@", "s" to "#", "d" to "$", "f" to "_", "g" to "&",
+        "h" to "-", "j" to "+", "k" to "(", "l" to ")",
+        "z" to "*", "x" to "\"", "c" to "'", "v" to ":", "b" to ";",
+        "n" to "!", "m" to "?"
+    )
+
+    // Secondary long-press map when Permanent Number Row (1-0) is ON (Q-P upgraded to 10 essential symbols!)
+    private val secondaryKeyMapWithNumRow: Map<String, String> = mapOf(
+        "q" to "%", "w" to "~", "e" to "=", "r" to "/", "t" to "\\",
+        "y" to "[", "u" to "]", "i" to "{", "o" to "}", "p" to "|",
         "a" to "@", "s" to "#", "d" to "$", "f" to "_", "g" to "&",
         "h" to "-", "j" to "+", "k" to "(", "l" to ")",
         "z" to "*", "x" to "\"", "c" to "'", "v" to ":", "b" to ";",
@@ -666,12 +677,12 @@ class KeyboardLayout(private val context: Context) {
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         }
 
-        // 123 Button
+        // 123 / !@# Symbol Switch Button
         val btn123 = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isLandscape) 1.2f else 1.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
-            text = "123"
+            text = if (isNumberRowEnabled) "!@#" else "123"
             setTextColor(specialTextColor)
             textSize = 15f
             gravity = Gravity.CENTER
@@ -976,13 +987,13 @@ class KeyboardLayout(private val context: Context) {
         r3.addView(btnBackspace)
         root.addView(r3)
 
-        // Row 4: 123 Emoji , Space-L | [gap] | Space-R . [Mic] Return
+        // Row 4: !@#/123 Emoji , Space-L | [gap] | Space-R . [Mic] Return
         val r4 = newSplitRow()
         val btn123 = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
-            text = "123"
+            text = if (isNumberRowEnabled) "!@#" else "123"
             setTextColor(specialTextColor)
             textSize = 15f
             gravity = Gravity.CENTER
@@ -1156,18 +1167,20 @@ class KeyboardLayout(private val context: Context) {
         return findBestHitBox(localX, localY)?.tv
     }
 
-    // --- 2. SYMBOLS LAYOUT (123 & #+=) ---
+    // --- 2. SYMBOLS LAYOUT (123/!@# & #+=) ---
     fun createSymbolsView(
         isMoreSymbols: Boolean,
         isDark: Boolean,
         themeMode: String = "auto",
         isDictationEnabled: Boolean = true,
+        isNumberRowEnabled: Boolean = false,
         onKeyAction: (String) -> Unit,
         onCursorMove: (Int, Int, Boolean) -> Unit = { _, _, _ -> }
     ): View {
         currentThemeMode = themeMode
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            isMotionEventSplittingEnabled = true
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -1184,20 +1197,39 @@ class KeyboardLayout(private val context: Context) {
             }
         }
 
-        val row1 = if (!isMoreSymbols)
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-        else
-            listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "=")
+        // When Permanent Number Row is active, remove digits 1-0 from Symbol pages and pack 52 rich symbols across 2 pages!
+        val row1 = if (isNumberRowEnabled) {
+            if (!isMoreSymbols)
+                listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/")
+            else
+                listOf("{", "}", "\\", "|", "^", "`", "°", "•", "√", "π")
+        } else {
+            if (!isMoreSymbols)
+                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+            else
+                listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "=")
+        }
 
-        val row2 = if (!isMoreSymbols)
-            listOf("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")
-        else
-            listOf("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•")
+        val row2 = if (isNumberRowEnabled) {
+            if (!isMoreSymbols)
+                listOf("*", "\"", "'", ":", ";", "!", "?", "_", "=", "~")
+            else
+                listOf("€", "£", "¥", "¢", "×", "÷", "±", "≠", "≤", "≥")
+        } else {
+            if (!isMoreSymbols)
+                listOf("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")
+            else
+                listOf("_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•")
+        }
 
-        val row3 = if (!isMoreSymbols)
+        val row3 = if (isNumberRowEnabled) {
+            if (!isMoreSymbols)
+                listOf(".", ",", "[", "]", "<", ">")
+            else
+                listOf("©", "®", "™", "←", "→", "…")
+        } else {
             listOf(".", ",", "?", "!", "'")
-        else
-            listOf(".", ",", "?", "!", "'")
+        }
 
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
@@ -1238,6 +1270,7 @@ class KeyboardLayout(private val context: Context) {
         // Row 3
         val r3 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            isMotionEventSplittingEnabled = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -1249,7 +1282,7 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
-            text = if (!isMoreSymbols) "#+=" else "123"
+            text = if (!isMoreSymbols) "#+=" else (if (isNumberRowEnabled) "!@#" else "123")
             setTextColor(specialTextColor)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -1261,7 +1294,7 @@ class KeyboardLayout(private val context: Context) {
 
         // Quick Big Numpad ("1234") Switch Button for Bank Transfer / Numeric Entry
         val btnNumpad = TextView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.3f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = ContextCompat.getDrawable(context, specialKeyBg)
             text = "🔢"
@@ -1274,8 +1307,9 @@ class KeyboardLayout(private val context: Context) {
         }
         r3.addView(btnNumpad)
 
+        val row3SymWeight = if (isNumberRowEnabled) 1.0f else 1.2f
         for (sym in row3) {
-            r3.addView(createKeyButton(sym, 1.2f, keyBg, textColor, onKeyAction))
+            r3.addView(createKeyButton(sym, row3SymWeight, keyBg, textColor, onKeyAction))
         }
 
         val btnBackspace = ImageButton(context).apply {
@@ -3032,8 +3066,9 @@ class KeyboardLayout(private val context: Context) {
         val isOnePiece = (currentThemeMode == "onepiece")
         val charLower = (baseChar ?: label).lowercase()
         val isOnePieceSpecialIcon = isOnePiece && (charLower == "o" || charLower == "x")
-        val secChar = if (longPressSymbolsActive) secondaryKeyMap[charLower] else null
-        val showHint = secChar != null && !(numberRowActive && secChar.length == 1 && secChar[0].isDigit())
+        val activeSecondaryMap = if (numberRowActive) secondaryKeyMapWithNumRow else secondaryKeyMap
+        val secChar = if (longPressSymbolsActive) activeSecondaryMap[charLower] else null
+        val showHint = secChar != null
 
         return KeyTextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)

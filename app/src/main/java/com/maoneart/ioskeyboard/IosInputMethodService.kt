@@ -1558,6 +1558,7 @@ class IosInputMethodService : InputMethodService() {
                     isDark = isDark,
                     themeMode = prefs.themeMode,
                     isDictationEnabled = prefs.isDictationEnabled,
+                    isNumberRowEnabled = prefs.isNumberRowEnabled,
                     onKeyAction = { handleKeyAction(it) },
                     onCursorMove = { dx, dy, isSelecting -> moveCursor2D(dx, dy, isSelecting) }
                 )
@@ -1566,6 +1567,7 @@ class IosInputMethodService : InputMethodService() {
                     isDark = isDark,
                     themeMode = prefs.themeMode,
                     isDictationEnabled = prefs.isDictationEnabled,
+                    isNumberRowEnabled = prefs.isNumberRowEnabled,
                     onKeyAction = { handleKeyAction(it) },
                     onCursorMove = { dx, dy, isSelecting -> moveCursor2D(dx, dy, isSelecting) }
                 )

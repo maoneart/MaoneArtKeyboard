@@ -91,7 +91,7 @@ class KeyboardPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean("smart_punctuation_enabled", value).apply()
 
     var isNumberRowEnabled: Boolean
-        get() = prefs.getBoolean("number_row_enabled", false)
+        get() = prefs.getBoolean("number_row_enabled", true)
         set(value) = prefs.edit().putBoolean("number_row_enabled", value).apply()
 
     var isLongPressSymbolEnabled: Boolean
