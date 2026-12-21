@@ -20,17 +20,49 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.maoneart.ioskeyboard.R
+import com.maoneart.ioskeyboard.ai.AiAssistantManager
 import com.maoneart.ioskeyboard.audio.AudioHapticManager
 import com.maoneart.ioskeyboard.preferences.KeyboardPreferences
+import com.maoneart.ioskeyboard.theme.CustomThemeManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: KeyboardPreferences
     private lateinit var audioPreview: AudioHapticManager
+    private val settingsScope = CoroutineScope(Dispatchers.Main + Job())
+    private var onCustomPhotoUpdated: (() -> Unit)? = null
+
+    private val pickCustomPhotoLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Toast.makeText(this, "Memproses foto...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val saved = CustomThemeManager.savePhotoFromUri(this, uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (saved) {
+                    prefs.customPhotoUpdatedAt = System.currentTimeMillis()
+                    prefs.themeMode = "photo"
+                    updateThemeLabel()
+                    onCustomPhotoUpdated?.invoke()
+                    Toast.makeText(this, "Tema Foto Kustom aktif! 🖼️", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Gagal membaca gambar. Coba foto lain.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
 
     private lateinit var cardEnableIme: LinearLayout
     private lateinit var ivEnableStatus: ImageView
@@ -70,10 +102,14 @@ class SettingsActivity : AppCompatActivity() {
         if (intent?.getBooleanExtra("open_snippets", false) == true) {
             window.decorView.post { showQuickSnippetsDialog() }
         }
+        if (intent?.getBooleanExtra("open_ai_settings", false) == true) {
+            window.decorView.post { showAiSettingsDialog() }
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        settingsScope.cancel()
         if (::audioPreview.isInitialized) {
             audioPreview.destroy()
         }
@@ -144,6 +180,14 @@ class SettingsActivity : AppCompatActivity() {
 
         rowTheme.setOnClickListener {
             showThemeDialog()
+        }
+
+        findViewById<LinearLayout>(R.id.rowCustomPhotoTheme)?.setOnClickListener {
+            showCustomPhotoThemeDialog()
+        }
+
+        findViewById<LinearLayout>(R.id.rowAiSettings)?.setOnClickListener {
+            showAiSettingsDialog()
         }
 
         switchKeyPopup.setOnCheckedChangeListener { _, isChecked ->
@@ -388,6 +432,7 @@ class SettingsActivity : AppCompatActivity() {
             "light" -> "iOS Light"
             "woody" -> "Woody (Sony Xperia) 🪵"
             "onepiece" -> "One Piece (Bajak Laut) 🏴‍☠️"
+            "photo" -> "Foto Kustom 🖼️"
             else -> "Otomatis"
         }
     }
@@ -460,13 +505,15 @@ class SettingsActivity : AppCompatActivity() {
             "iOS Light (Terang)",
             "iOS Dark (Gelap)",
             "Woody (Sony Xperia Edition) 🪵",
-            "One Piece (Bajak Laut) 🏴‍☠️"
+            "One Piece (Bajak Laut) 🏴‍☠️",
+            "Foto Kustom (Pilih dari Galeri) 🖼️"
         )
         val currentSelection = when (prefs.themeMode) {
             "light" -> 1
             "dark" -> 2
             "woody" -> 3
             "onepiece" -> 4
+            "photo" -> 5
             else -> 0
         }
 
@@ -474,6 +521,17 @@ class SettingsActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Pilih Tema Keyboard")
                 .setSingleChoiceItems(options, currentSelection) { dialog, which ->
+                    if (which == 5) {
+                        dialog.dismiss()
+                        if (CustomThemeManager.hasCustomPhoto(this)) {
+                            prefs.themeMode = "photo"
+                            updateThemeLabel()
+                            Toast.makeText(this, "Tema Foto Kustom diaktifkan", Toast.LENGTH_SHORT).show()
+                        } else {
+                            showCustomPhotoThemeDialog()
+                        }
+                        return@setSingleChoiceItems
+                    }
                     prefs.themeMode = when (which) {
                         1 -> "light"
                         2 -> "dark"
@@ -1609,6 +1667,388 @@ class SettingsActivity : AppCompatActivity() {
         }
         scroll.addView(listContainer)
         rootCard.addView(scroll)
+
+        dialog.setContentView(rootCard)
+        val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(dialogWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        try {
+            dialog.show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun showCustomPhotoThemeDialog() {
+        if (isFinishing || isDestroyed) return
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        val rootCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_modal)
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        rootCard.addView(TextView(this).apply {
+            text = "🖼️ Tema Foto Kustom"
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+        })
+        rootCard.addView(TextView(this).apply {
+            text = "Pilih foto dari galeri lalu atur kegelapan latar & transparansi tuts kaca agar teks tetap tajam."
+            textSize = 12f
+            setTextColor(Color.parseColor("#6B7280"))
+            setPadding(0, dp(3), 0, dp(10))
+        })
+
+        val previewFrame = android.widget.FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(132)).apply {
+                setMargins(0, 0, 0, dp(10))
+            }
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+        }
+        val ivPreview = ImageView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        val sampleKeysRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(38),
+                android.view.Gravity.BOTTOM
+            ).apply { setMargins(dp(10), 0, dp(10), dp(12)) }
+        }
+        val sampleKeys = listOf("Q", "W", "E", "R", "T", "Y").map { ch ->
+            TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                }
+                text = ch
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+            }
+        }
+        sampleKeys.forEach { sampleKeysRow.addView(it) }
+
+        val tvEmptyPreview = TextView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER
+            )
+            text = "Belum ada foto dipilih"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#6B7280"))
+        }
+        previewFrame.addView(ivPreview)
+        previewFrame.addView(tvEmptyPreview)
+        previewFrame.addView(sampleKeysRow)
+        rootCard.addView(previewFrame)
+
+        val tvDarknessLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#111827"))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val seekDarkness = SeekBar(this).apply {
+            max = 75
+            progress = prefs.customPhotoDarkness
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(2), 0, dp(8))
+            }
+        }
+        val tvOpacityLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#111827"))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val seekOpacity = SeekBar(this).apply {
+            max = 75 // 20..95 mapped as 0..75
+            progress = (prefs.customKeyOpacity - 20).coerceIn(0, 75)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(2), 0, dp(12))
+            }
+        }
+
+        val btnRemovePhoto = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
+                setMargins(0, dp(8), 0, 0)
+            }
+            text = "🗑️ Hapus Foto & Kembali ke iOS Dark"
+            textSize = 12.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FF3B30"))
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            isClickable = true
+        }
+
+        fun refreshPreview() {
+            val hasPhoto = CustomThemeManager.hasCustomPhoto(this)
+            tvDarknessLabel.text = "Kegelapan Latar Foto: ${prefs.customPhotoDarkness}%"
+            tvOpacityLabel.text = "Transparansi Tuts Kaca: ${prefs.customKeyOpacity}%"
+            if (hasPhoto) {
+                val bg = CustomThemeManager.getBackgroundDrawable(this, prefs.customPhotoUpdatedAt, prefs.customPhotoDarkness)
+                ivPreview.setImageDrawable(bg)
+                tvEmptyPreview.visibility = View.GONE
+                btnRemovePhoto.visibility = View.VISIBLE
+            } else {
+                ivPreview.setImageDrawable(null)
+                previewFrame.setBackgroundColor(Color.parseColor("#1C1C1E"))
+                tvEmptyPreview.setTextColor(Color.parseColor("#AEAEB2"))
+                tvEmptyPreview.visibility = View.VISIBLE
+                btnRemovePhoto.visibility = View.GONE
+            }
+            sampleKeys.forEach { tv ->
+                tv.background = CustomThemeManager.createGlassKeyDrawable(this, prefs.customKeyOpacity, isSpecial = false)
+            }
+        }
+
+        seekDarkness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    prefs.customPhotoDarkness = p
+                    refreshPreview()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        seekOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    prefs.customKeyOpacity = (p + 20).coerceIn(20, 95)
+                    refreshPreview()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        btnRemovePhoto.setOnClickListener {
+            try {
+                CustomThemeManager.getPhotoFile(this).delete()
+                CustomThemeManager.clearCache()
+            } catch (_: Throwable) {}
+            prefs.customPhotoUpdatedAt = 0L
+            if (prefs.themeMode == "photo") {
+                prefs.themeMode = "dark"
+                updateThemeLabel()
+            }
+            refreshPreview()
+            Toast.makeText(this, "Foto dihapus", Toast.LENGTH_SHORT).show()
+        }
+
+        rootCard.addView(tvDarknessLabel)
+        rootCard.addView(seekDarkness)
+        rootCard.addView(tvOpacityLabel)
+        rootCard.addView(seekOpacity)
+
+        // Symmetrical 2-column action buttons (Tutup | Pilih Foto)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+        }
+        btnRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(5), 0) }
+            text = "Selesai"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.key_bg_special_light)
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        })
+        btnRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(5), 0, 0, 0) }
+            text = "📁 Pilih Foto"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_apple_action)
+            isClickable = true
+            setOnClickListener {
+                try {
+                    pickCustomPhotoLauncher.launch("image/*")
+                } catch (_: Throwable) {
+                    Toast.makeText(this@SettingsActivity, "Tidak dapat membuka galeri", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        rootCard.addView(btnRow)
+        rootCard.addView(btnRemovePhoto)
+
+        onCustomPhotoUpdated = {
+            if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                refreshPreview()
+            }
+        }
+        dialog.setOnDismissListener { onCustomPhotoUpdated = null }
+
+        refreshPreview()
+        dialog.setContentView(rootCard)
+        val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(dialogWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        try {
+            dialog.show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun showAiSettingsDialog() {
+        if (isFinishing || isDestroyed) return
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        val rootCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_modal)
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        rootCard.addView(TextView(this).apply {
+            text = "✨ AI Writing Assistant"
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+        })
+        rootCard.addView(TextView(this).apply {
+            text = "Terhubung ke 9Router lokal di Termux atau endpoint OpenAI-compatible lain. Tahan tombol Translate di keyboard untuk membuka AI Tulis."
+            textSize = 12f
+            setTextColor(Color.parseColor("#6B7280"))
+            setPadding(0, dp(3), 0, dp(10))
+        })
+
+        fun makeLabel(textStr: String) = TextView(this).apply {
+            text = textStr
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#6B7280"))
+            setPadding(dp(2), dp(4), 0, dp(2))
+        }
+
+        val etEndpoint = EditText(this).apply {
+            setText(prefs.aiEndpointUrl)
+            hint = "http://127.0.0.1:20128/v1"
+            textSize = 13.5f
+            isSingleLine = true
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        val etModel = EditText(this).apply {
+            setText(prefs.aiModelName)
+            hint = "auto (pilih model cepat otomatis)"
+            textSize = 13.5f
+            isSingleLine = true
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        val etApiKey = EditText(this).apply {
+            setText(prefs.aiApiKey)
+            hint = "Opsional (kosongkan untuk 9Router lokal)"
+            textSize = 13.5f
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+
+        rootCard.addView(makeLabel("ENDPOINT URL"))
+        rootCard.addView(etEndpoint)
+        rootCard.addView(makeLabel("MODEL (default: auto)"))
+        rootCard.addView(etModel)
+        rootCard.addView(makeLabel("API KEY (opsional)"))
+        rootCard.addView(etApiKey)
+
+        val tvStatus = TextView(this).apply {
+            text = "Status: Belum dites"
+            textSize = 12f
+            setTextColor(Color.parseColor("#6B7280"))
+            setPadding(dp(2), dp(8), dp(2), dp(6))
+        }
+        rootCard.addView(tvStatus)
+
+        val btnTest = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
+                setMargins(0, 0, 0, dp(10))
+            }
+            text = "🔌 Tes Koneksi Gateway"
+            textSize = 13f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.ios_blue))
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            isClickable = true
+            setOnClickListener {
+                prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { "http://127.0.0.1:20128/v1" }
+                prefs.aiModelName = etModel.text.toString().ifBlank { "auto" }
+                prefs.aiApiKey = etApiKey.text.toString()
+                tvStatus.text = "Menghubungi gateway..."
+                tvStatus.setTextColor(Color.parseColor("#6B7280"))
+                settingsScope.launch {
+                    val (ok, msg) = AiAssistantManager(prefs).testConnection()
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                        tvStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                        tvStatus.setTextColor(Color.parseColor(if (ok) "#16A34A" else "#DC2626"))
+                    }
+                }
+            }
+        }
+        rootCard.addView(btnTest)
+
+        // Symmetrical 2-column action buttons (Tutup | Simpan)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+        }
+        btnRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(5), 0) }
+            text = "Tutup"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#111827"))
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.key_bg_special_light)
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        })
+        btnRow.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(5), 0, 0, 0) }
+            text = "Simpan"
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_apple_action)
+            isClickable = true
+            setOnClickListener {
+                prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { "http://127.0.0.1:20128/v1" }
+                prefs.aiModelName = etModel.text.toString().ifBlank { "auto" }
+                prefs.aiApiKey = etApiKey.text.toString()
+                Toast.makeText(this@SettingsActivity, "Pengaturan AI tersimpan!", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        })
+        rootCard.addView(btnRow)
 
         dialog.setContentView(rootCard)
         val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()

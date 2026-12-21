@@ -110,6 +110,37 @@ class KeyboardPreferences(context: Context) {
         get() = prefs.getString("quick_snippets_json", "") ?: ""
         set(value) = prefs.edit().putString("quick_snippets_json", value).apply()
 
+    // Custom Photo Theme Preferences
+    var customPhotoUpdatedAt: Long
+        get() = prefs.getLong("custom_photo_updated_at", 0L)
+        set(value) = prefs.edit().putLong("custom_photo_updated_at", value).apply()
+
+    var customKeyOpacity: Int
+        get() = prefs.getInt("custom_key_opacity", 58).coerceIn(20, 95)
+        set(value) = prefs.edit().putInt("custom_key_opacity", value.coerceIn(20, 95)).apply()
+
+    var customPhotoDarkness: Int
+        get() = prefs.getInt("custom_photo_darkness", 28).coerceIn(0, 75)
+        set(value) = prefs.edit().putInt("custom_photo_darkness", value.coerceIn(0, 75)).apply()
+
+    // AI Writing Assistant (9Router / OpenAI-compatible Gateway)
+    var aiEndpointUrl: String
+        get() = prefs.getString("ai_endpoint_url", "http://127.0.0.1:20128/v1") ?: "http://127.0.0.1:20128/v1"
+        set(value) = prefs.edit().putString("ai_endpoint_url", value.trim()).apply()
+
+    var aiModelName: String
+        get() = prefs.getString("ai_model_name", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("ai_model_name", value.trim()).apply()
+
+    var aiApiKey: String
+        get() = prefs.getString("ai_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("ai_api_key", value.trim()).apply()
+
+    // Kaomoji & Aesthetic Symbols Recent Favorites
+    var kaomojiFavoritesJson: String
+        get() = prefs.getString("kaomoji_favorites_json", "") ?: ""
+        set(value) = prefs.edit().putString("kaomoji_favorites_json", value).apply()
+
     var appShortcutsJson: String
         get() = prefs.getString("app_shortcuts_json", "") ?: ""
         set(value) = prefs.edit().putString("app_shortcuts_json", value).apply()

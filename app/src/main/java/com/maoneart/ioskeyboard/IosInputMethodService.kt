@@ -67,7 +67,9 @@ class IosInputMethodService : InputMethodService() {
         APP_SHORTCUTS,
         APP_PICKER,
         TEXT_EDIT,
-        SNIPPETS
+        SNIPPETS,
+        AI_ASSISTANT,
+        KAOMOJI
     }
 
     private lateinit var prefs: KeyboardPreferences
@@ -79,8 +81,17 @@ class IosInputMethodService : InputMethodService() {
     private lateinit var layoutEngine: KeyboardLayout
     private lateinit var textReplacementManager: com.maoneart.ioskeyboard.shortcut.TextReplacementManager
     private lateinit var snippetManager: com.maoneart.ioskeyboard.shortcut.QuickSnippetManager
+    private lateinit var aiAssistantManager: com.maoneart.ioskeyboard.ai.AiAssistantManager
+    private lateinit var kaomojiManager: com.maoneart.ioskeyboard.emoji.KaomojiManager
     private lateinit var voiceDictationManager: com.maoneart.ioskeyboard.dictation.VoiceDictationManager
     private lateinit var quickPathEngine: com.maoneart.ioskeyboard.keyboard.swipe.QuickPathEngine
+
+    // AI Assistant Context Snapshot
+    private var aiSourceText: String = ""
+    private var aiTargetMode: String = "none" // "selection", "translate", "field", "clipboard", "none"
+    private var aiFieldBeforeLen: Int = 0
+    private var aiFieldAfterLen: Int = 0
+    private var aiJob: Job? = null
 
     private var currentMode = Mode.QWERTY
     private var isShifted = false
@@ -182,6 +193,8 @@ class IosInputMethodService : InputMethodService() {
             }
             textReplacementManager = com.maoneart.ioskeyboard.shortcut.TextReplacementManager(this)
             snippetManager = com.maoneart.ioskeyboard.shortcut.QuickSnippetManager(prefs)
+            aiAssistantManager = com.maoneart.ioskeyboard.ai.AiAssistantManager(prefs)
+            kaomojiManager = com.maoneart.ioskeyboard.emoji.KaomojiManager(prefs)
             quickPathEngine = com.maoneart.ioskeyboard.keyboard.swipe.QuickPathEngine(correctionEngine)
             voiceDictationManager = com.maoneart.ioskeyboard.dictation.VoiceDictationManager(
                 this,
@@ -258,6 +271,12 @@ class IosInputMethodService : InputMethodService() {
                 audioHaptic.playClickSound(it)
                 audioHaptic.triggerHapticFeedback(it)
                 toggleFontsPanel()
+            }
+            btnQuickFonts?.setOnLongClickListener {
+                audioHaptic.playClickSound(it)
+                audioHaptic.triggerHapticFeedback(it)
+                switchMode(if (currentMode == Mode.KAOMOJI) Mode.QWERTY else Mode.KAOMOJI)
+                true
             }
 
             btnCloseFontsPanel?.setOnClickListener {
@@ -345,6 +364,12 @@ class IosInputMethodService : InputMethodService() {
                 audioHaptic.playClickSound(it)
                 audioHaptic.triggerHapticFeedback(it)
                 toggleTranslatePanel()
+            }
+            btnQuickTranslate?.setOnLongClickListener {
+                audioHaptic.playClickSound(it)
+                audioHaptic.triggerHapticFeedback(it)
+                switchMode(if (currentMode == Mode.AI_ASSISTANT) Mode.QWERTY else Mode.AI_ASSISTANT)
+                true
             }
 
             btnQuickClipboard?.setOnClickListener {
@@ -521,27 +546,28 @@ class IosInputMethodService : InputMethodService() {
         val themeMode = prefs.themeMode
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isPhoto = (themeMode == "photo")
 
         val bgOuter = when {
             isOnePiece -> Color.parseColor("#1A120B")
             isWoody -> Color.parseColor("#2B1B12")
-            isDark -> Color.parseColor("#1C1C1E")
+            isDark || isPhoto -> Color.parseColor("#1C1C1E")
             else -> Color.parseColor("#D1D5DB")
         }
         val boxFill = when {
             isOnePiece -> Color.parseColor("#2E1F14")
             isWoody -> Color.parseColor("#3E2723")
-            isDark -> Color.parseColor("#2C2C2E")
+            isDark || isPhoto -> Color.parseColor("#2C2C2E")
             else -> Color.parseColor("#FFFFFF")
         }
         val boxStroke = when {
             isOnePiece -> Color.parseColor("#8D6E63")
             isWoody -> Color.parseColor("#6D4C41")
-            isDark -> Color.parseColor("#48484A")
+            isDark || isPhoto -> Color.parseColor("#48484A")
             else -> Color.parseColor("#CBD5E1")
         }
-        val txtColor = if (isDark || isWoody || isOnePiece) Color.WHITE else Color.BLACK
-        val hintColor = if (isDark || isWoody || isOnePiece) Color.parseColor("#AEAEB2") else Color.parseColor("#64748B")
+        val txtColor = if (isDark || isWoody || isOnePiece || isPhoto) Color.WHITE else Color.BLACK
+        val hintColor = if (isDark || isWoody || isOnePiece || isPhoto) Color.parseColor("#AEAEB2") else Color.parseColor("#64748B")
         val btnColor = when {
             isOnePiece -> Color.parseColor("#D97706")
             isWoody -> Color.parseColor("#8D6E63")
@@ -821,6 +847,7 @@ class IosInputMethodService : InputMethodService() {
         try {
             // Always reset mode to QWERTY when keyboard is closed
             currentMode = Mode.QWERTY
+            aiJob?.cancel()
             layoutEngine.resetTrackpadState()
             layoutEngine.resetAllPressedStates()
             if (isTranslatePanelOpen) {
@@ -860,6 +887,7 @@ class IosInputMethodService : InputMethodService() {
         try {
             // Always reset mode to QWERTY when keyboard window is hidden
             currentMode = Mode.QWERTY
+            aiJob?.cancel()
             layoutEngine.resetTrackpadState()
             layoutEngine.resetAllPressedStates()
             if (isTranslatePanelOpen) {
@@ -913,6 +941,7 @@ class IosInputMethodService : InputMethodService() {
             when (prefs.themeMode) {
                 "onepiece" -> true
                 "woody" -> true
+                "photo" -> true
                 "dark" -> true
                 "light" -> false
                 else -> {
@@ -930,30 +959,31 @@ class IosInputMethodService : InputMethodService() {
             val isDark = isDarkMode()
             val isWoody = (prefs.themeMode == "woody")
             val isOnePiece = (prefs.themeMode == "onepiece")
+            val isPhoto = (prefs.themeMode == "photo")
             val keyboardRoot = view.findViewById<LinearLayout>(R.id.keyboardRoot)
             val topToolbar = view.findViewById<LinearLayout>(R.id.topToolbar)
             val textColor = when {
                 isOnePiece -> Color.parseColor("#2A1808")
                 isWoody -> Color.parseColor("#FFF3E0")
-                isDark -> Color.WHITE
+                isDark || isPhoto -> Color.WHITE
                 else -> Color.BLACK
             }
             val secondaryText = when {
                 isOnePiece -> Color.parseColor("#FFE082")
                 isWoody -> Color.parseColor("#C4A587")
-                isDark -> Color.LTGRAY
+                isDark || isPhoto -> Color.LTGRAY
                 else -> Color.DKGRAY
             }
             val iconTint = when {
                 isOnePiece -> Color.parseColor("#FFE082")
                 isWoody -> Color.parseColor("#E8D5B5")
-                isDark -> Color.WHITE
+                isDark || isPhoto -> Color.WHITE
                 else -> Color.BLACK
             }
 
             val translateBoxTextColor = when {
                 isOnePiece || isWoody -> Color.parseColor("#FFF3E0")
-                isDark -> Color.WHITE
+                isDark || isPhoto -> Color.WHITE
                 else -> Color.BLACK
             }
 
@@ -975,6 +1005,27 @@ class IosInputMethodService : InputMethodService() {
                 translatePanel?.setBackgroundColor(Color.parseColor("#661A0E08"))
                 scrollTranslateInput?.setBackgroundResource(R.drawable.key_bg_woody)
                 btnTranslateSend?.setBackgroundResource(R.drawable.key_bg_woody_action)
+                btnTranslateSend?.setTextColor(Color.WHITE)
+                tvTranslateInputBox?.background = null
+                tvTranslateInputBox?.setTextColor(translateBoxTextColor)
+            } else if (isPhoto) {
+                val photoBg = com.maoneart.ioskeyboard.theme.CustomThemeManager.getBackgroundDrawable(
+                    this, prefs.customPhotoUpdatedAt, prefs.customPhotoDarkness
+                )
+                if (photoBg != null) {
+                    keyboardRoot?.background = photoBg
+                } else {
+                    keyboardRoot?.setBackgroundColor(ContextCompat.getColor(this, R.color.ios_bg_dark))
+                }
+                keyboardRoot?.minimumHeight = 0
+                topToolbar?.setBackgroundColor(Color.parseColor("#7312141C"))
+                translatePanel?.setBackgroundColor(Color.parseColor("#8C12141C"))
+                scrollTranslateInput?.background = com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                    this, prefs.customKeyOpacity, isSpecial = false
+                )
+                btnTranslateSend?.background = com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                    this, prefs.customKeyOpacity, isAction = true
+                )
                 btnTranslateSend?.setTextColor(Color.WHITE)
                 tvTranslateInputBox?.background = null
                 tvTranslateInputBox?.setTextColor(translateBoxTextColor)
@@ -1005,7 +1056,7 @@ class IosInputMethodService : InputMethodService() {
 
             val isAppsActive = (currentMode == Mode.APP_SHORTCUTS || currentMode == Mode.APP_PICKER)
             val isClipboardActive = (currentMode == Mode.CLIPBOARD)
-            val isTranslateActive = isTranslatePanelOpen
+            val isTranslateActive = isTranslatePanelOpen || (currentMode == Mode.AI_ASSISTANT)
 
             btnTranslate?.setColorFilter(if (isTranslateActive) ContextCompat.getColor(this, R.color.ios_blue) else iconTint)
             btnClipboard?.setColorFilter(if (isClipboardActive) ContextCompat.getColor(this, R.color.ios_blue) else iconTint)
@@ -1014,11 +1065,12 @@ class IosInputMethodService : InputMethodService() {
             val fontsPanelBg = when {
                 isOnePiece -> Color.parseColor("#4A2814")
                 isWoody -> Color.parseColor("#3B2215")
+                isPhoto -> Color.parseColor("#9912141C")
                 isDark -> Color.parseColor("#1C1C1E")
                 else -> Color.parseColor("#E5E5EA")
             }
             fontsPanel?.setBackgroundColor(fontsPanelBg)
-            btnCloseFontsPanel?.setTextColor(if (isDark || isOnePiece || isWoody) Color.parseColor("#E5E5EA") else Color.parseColor("#3C3C43"))
+            btnCloseFontsPanel?.setTextColor(if (isDark || isOnePiece || isWoody || isPhoto) Color.parseColor("#E5E5EA") else Color.parseColor("#3C3C43"))
             updateQuickFontsButtonVisual()
         } catch (_: Throwable) {}
     }
@@ -1046,14 +1098,18 @@ class IosInputMethodService : InputMethodService() {
     private fun updateQuickFontsButtonVisual() {
         try {
             val isDark = isDarkMode()
-            val isCustomTheme = (prefs.themeMode == "onepiece" || prefs.themeMode == "woody")
+            val isCustomTheme = (prefs.themeMode == "onepiece" || prefs.themeMode == "woody" || prefs.themeMode == "photo")
             val defaultColor = if (isCustomTheme) {
-                if (prefs.themeMode == "onepiece") Color.parseColor("#FFE082") else Color.parseColor("#FFF3E0")
+                when (prefs.themeMode) {
+                    "onepiece" -> Color.parseColor("#FFE082")
+                    "photo" -> Color.WHITE
+                    else -> Color.parseColor("#FFF3E0")
+                }
             } else {
                 if (isDark) Color.WHITE else Color.BLACK
             }
 
-            val isActive = (FancyFontManager.currentStyle != FancyFontManager.FancyStyle.NORMAL) || isFontsPanelOpen
+            val isActive = (FancyFontManager.currentStyle != FancyFontManager.FancyStyle.NORMAL) || isFontsPanelOpen || (currentMode == Mode.KAOMOJI)
             btnQuickFonts?.setTextColor(if (isActive) Color.parseColor("#007AFF") else defaultColor)
             if (isActive) {
                 btnQuickFonts?.setTypeface(null, Typeface.BOLD)
@@ -1399,7 +1455,8 @@ class IosInputMethodService : InputMethodService() {
                 val isDark = isDarkMode()
                 val isWoody = (prefs.themeMode == "woody")
                 val isOnePiece = (prefs.themeMode == "onepiece")
-                val translateBoxTextColor = if (isOnePiece || isWoody) Color.parseColor("#FFF3E0") else if (isDark) Color.WHITE else Color.BLACK
+                val isPhoto = (prefs.themeMode == "photo")
+                val translateBoxTextColor = if (isOnePiece || isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
 
                 if (isOnePiece) {
                     translatePanel?.setBackgroundColor(Color.parseColor("#F02A140A"))
@@ -1417,6 +1474,20 @@ class IosInputMethodService : InputMethodService() {
                     tvTranslateLangPair?.setBackgroundResource(R.drawable.key_bg_woody_action)
                     tvTranslateLangPair?.setTextColor(Color.parseColor("#FFF3E0"))
                     btnCloseTranslate?.setTextColor(Color.parseColor("#C4A587"))
+                } else if (isPhoto) {
+                    translatePanel?.setBackgroundColor(Color.parseColor("#8C12141C"))
+                    scrollTranslateInput?.background = com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                        this@IosInputMethodService, prefs.customKeyOpacity, isSpecial = false
+                    )
+                    btnTranslateSend?.background = com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                        this@IosInputMethodService, prefs.customKeyOpacity, isAction = true
+                    )
+                    btnTranslateSend?.setTextColor(Color.WHITE)
+                    tvTranslateLangPair?.background = com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                        this@IosInputMethodService, prefs.customKeyOpacity, isSpecial = true
+                    )
+                    tvTranslateLangPair?.setTextColor(Color.WHITE)
+                    btnCloseTranslate?.setTextColor(Color.parseColor("#E5E5EA"))
                 } else {
                     translatePanel?.background = ContextCompat.getDrawable(
                         this@IosInputMethodService,
@@ -1511,11 +1582,12 @@ class IosInputMethodService : InputMethodService() {
             container.removeAllViews()
 
             val isDark = isDarkMode()
+            layoutEngine.customKeyOpacity = prefs.customKeyOpacity
 
             val contentView = when (currentMode) {
                 Mode.QWERTY -> {
                     val orientation = resources.configuration.orientation
-                    val sig = "$isDark|${prefs.themeMode}|${prefs.activeLanguage}|${prefs.isSwipeTypingEnabled}|${prefs.isKeyPopupEnabled}|${prefs.isDictationEnabled}|${prefs.isNumberRowEnabled}|${prefs.isLongPressSymbolEnabled}|$orientation"
+                    val sig = "$isDark|${prefs.themeMode}|${prefs.customKeyOpacity}|${prefs.customPhotoUpdatedAt}|${prefs.customPhotoDarkness}|${prefs.activeLanguage}|${prefs.isSwipeTypingEnabled}|${prefs.isKeyPopupEnabled}|${prefs.isDictationEnabled}|${prefs.isNumberRowEnabled}|${prefs.isLongPressSymbolEnabled}|$orientation"
                     val existing = cachedQwertyView
                     if (existing != null && cachedQwertyKeySignature == sig) {
                         (existing.parent as? android.view.ViewGroup)?.removeView(existing)
@@ -1670,6 +1742,16 @@ class IosInputMethodService : InputMethodService() {
                             audioHaptic.triggerHapticFeedback()
                             switchMode(Mode.SNIPPETS)
                         },
+                        onOpenAiAssistant = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            switchMode(Mode.AI_ASSISTANT)
+                        },
+                        onOpenKaomoji = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            switchMode(Mode.KAOMOJI)
+                        },
                         onToggleOneHanded = {
                             audioHaptic.playClickSound(null)
                             audioHaptic.triggerHapticFeedback()
@@ -1804,12 +1886,193 @@ class IosInputMethodService : InputMethodService() {
                         }
                     )
                 }
+                Mode.AI_ASSISTANT -> {
+                    captureAiInputContext()
+                    val previewText = aiSourceText.take(280)
+                    layoutEngine.createAiAssistantView(
+                        isDark = isDark,
+                        themeMode = prefs.themeMode,
+                        initialContextPreview = previewText,
+                        onRunAction = { action, controller ->
+                            runAiWritingAction(action, controller)
+                        },
+                        onReplaceText = { result ->
+                            applyAiResult(result, replace = true)
+                        },
+                        onInsertText = { result ->
+                            applyAiResult(result, replace = false)
+                        },
+                        onOpenAiSettings = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            try {
+                                val intent = Intent(this, SettingsActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    putExtra("open_ai_settings", true)
+                                }
+                                startActivity(intent)
+                            } catch (_: Throwable) {}
+                        },
+                        onCloseAction = {
+                            aiJob?.cancel()
+                            switchMode(Mode.QWERTY)
+                        }
+                    )
+                }
+                Mode.KAOMOJI -> {
+                    layoutEngine.createKaomojiView(
+                        isDark = isDark,
+                        themeMode = prefs.themeMode,
+                        categories = kaomojiManager.getCategories(),
+                        onInsertItem = { item ->
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_STANDARD)
+                            audioHaptic.triggerHapticFeedback()
+                            if (item != " ") {
+                                kaomojiManager.recordUsage(item)
+                            }
+                            commitDirectText(item)
+                        },
+                        onBackspace = {
+                            audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_DELETE)
+                            audioHaptic.triggerHapticFeedback(skipViewHaptic = true)
+                            handleBackspace()
+                        },
+                        onCloseAction = {
+                            switchMode(Mode.QWERTY)
+                        }
+                    )
+                }
             }
 
             container.addView(contentView)
             layoutEngine.updateReturnButton(currentInputEditorInfo, themeMode = prefs.themeMode, isDark = isDarkMode())
         } catch (t: Throwable) {
             Log.e("IosInputMethodService", "Error in renderCurrentLayout", t)
+        }
+    }
+
+    private fun captureAiInputContext() {
+        aiSourceText = ""
+        aiTargetMode = "none"
+        aiFieldBeforeLen = 0
+        aiFieldAfterLen = 0
+
+        if (isTranslatePanelOpen && translatePanelBuffer.isNotBlank()) {
+            aiSourceText = translatePanelBuffer.toString().trim()
+            aiTargetMode = "translate"
+            return
+        }
+
+        if (!isTerminalOrRawInput()) {
+            val ic = currentInputConnection
+            if (ic != null) {
+                try {
+                    val selected = ic.getSelectedText(0)?.toString().orEmpty()
+                    if (selected.isNotBlank()) {
+                        aiSourceText = selected.trim()
+                        aiTargetMode = "selection"
+                        return
+                    }
+                    val before = ic.getTextBeforeCursor(400, 0)?.toString().orEmpty()
+                    val after = ic.getTextAfterCursor(120, 0)?.toString().orEmpty()
+                    val combined = (before + after)
+                    if (combined.isNotBlank()) {
+                        aiSourceText = combined.trim()
+                        aiTargetMode = "field"
+                        aiFieldBeforeLen = before.length
+                        aiFieldAfterLen = after.length
+                        return
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+
+        // Fallback to latest clipboard text (e.g., copied WhatsApp message for "Balas Chat")
+        try {
+            clipboardManager.fetchCurrentClip()
+            val clip = clipboardManager.getItems().firstOrNull { !it.isImage && it.text.isNotBlank() }?.text?.trim().orEmpty()
+            if (clip.isNotEmpty()) {
+                aiSourceText = clip
+                aiTargetMode = "clipboard"
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun runAiWritingAction(
+        action: com.maoneart.ioskeyboard.ai.AiAssistantManager.Action,
+        controller: KeyboardLayout.AiPanelController
+    ) {
+        if (aiSourceText.isBlank()) {
+            captureAiInputContext()
+        }
+        val source = aiSourceText.trim()
+        if (source.isEmpty()) {
+            controller.updateState("Teks kosong", "Ketik kalimat di kotak teks atau salin pesan chat dulu.", false)
+            return
+        }
+        aiJob?.cancel()
+        controller.updateState("Memproses ${action.label}...", "Menghubungi 9Router...", false)
+        aiJob = serviceScope.launch {
+            val res = aiAssistantManager.processText(source, action)
+            if (currentMode != Mode.AI_ASSISTANT) return@launch
+            if (res.success) {
+                val tag = if (res.usedModel.isNotEmpty()) "Selesai • ${res.usedModel}" else "Selesai"
+                controller.updateState(tag, res.output, true)
+                audioHaptic.triggerHapticFeedback()
+            } else {
+                controller.updateState("Gagal", res.output, false)
+            }
+        }
+    }
+
+    private fun applyAiResult(result: String, replace: Boolean) {
+        val clean = result.trim()
+        if (clean.isEmpty()) return
+        audioHaptic.playClickSound(effectType = AudioManager.FX_KEYPRESS_SPACEBAR)
+        audioHaptic.triggerHapticFeedback()
+
+        if (!replace) {
+            commitDirectText(clean)
+            switchMode(Mode.QWERTY)
+            return
+        }
+
+        when (aiTargetMode) {
+            "translate" -> {
+                translatePanelBuffer.clear()
+                translatePanelBuffer.append(clean)
+                translateCursorPosition = clean.length
+                updateTranslateInputBoxVisual()
+                switchMode(Mode.QWERTY)
+            }
+            "selection" -> {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    ic.beginBatchEdit()
+                    ic.commitText(clean, 1)
+                    ic.endBatchEdit()
+                    composingWord.clear()
+                }
+                switchMode(Mode.QWERTY)
+            }
+            "field" -> {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    ic.beginBatchEdit()
+                    if (aiFieldBeforeLen > 0 || aiFieldAfterLen > 0) {
+                        ic.deleteSurroundingText(aiFieldBeforeLen, aiFieldAfterLen)
+                    }
+                    ic.commitText(clean, 1)
+                    ic.endBatchEdit()
+                    composingWord.clear()
+                }
+                switchMode(Mode.QWERTY)
+            }
+            else -> {
+                // clipboard / none: commit directly
+                commitDirectText(clean)
+                switchMode(Mode.QWERTY)
+            }
         }
     }
 
@@ -3980,6 +4243,7 @@ class IosInputMethodService : InputMethodService() {
             voiceDictationManager.destroy()
             audioHaptic.destroy()
             correctionEngine.destroy()
+            aiJob?.cancel()
             serviceScope.cancel()
         } catch (_: Throwable) {}
         super.onDestroy()

@@ -53,20 +53,28 @@ class KeyboardLayout(private val context: Context) {
             addView(imageView)
         }
 
-        fun showIcon(drawableRes: Int, bgRes: Int) {
+        fun showIcon(drawableRes: Int, bgRes: Int, customBg: android.graphics.drawable.Drawable? = null) {
             textView.visibility = View.GONE
             imageView.visibility = View.VISIBLE
             imageView.setImageResource(drawableRes)
-            setBackgroundResource(bgRes)
+            if (customBg != null) {
+                background = customBg
+            } else {
+                setBackgroundResource(bgRes)
+            }
         }
 
-        fun showText(textStr: String, sizeSp: Float, textColor: Int, bgRes: Int) {
+        fun showText(textStr: String, sizeSp: Float, textColor: Int, bgRes: Int, customBg: android.graphics.drawable.Drawable? = null) {
             imageView.visibility = View.GONE
             textView.visibility = View.VISIBLE
             textView.text = textStr
             textView.textSize = sizeSp
             textView.setTextColor(textColor)
-            setBackgroundResource(bgRes)
+            if (customBg != null) {
+                background = customBg
+            } else {
+                setBackgroundResource(bgRes)
+            }
         }
     }
 
@@ -144,8 +152,22 @@ class KeyboardLayout(private val context: Context) {
     private var onKeyActionCallback: ((String) -> Unit)? = null
     private var predictedNextChars: Set<Char> = emptySet()
     private var currentThemeMode: String = "auto"
+    var customKeyOpacity: Int = 58
     private var longPressSymbolsActive: Boolean = true
     private var numberRowActive: Boolean = false
+
+    private fun resolveKeyBg(resId: Int, isSpecial: Boolean = false, isAction: Boolean = false): android.graphics.drawable.Drawable? {
+        return if (currentThemeMode == "photo") {
+            com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(
+                context = context,
+                opacityPct = customKeyOpacity,
+                isSpecial = isSpecial,
+                isAction = isAction
+            )
+        } else {
+            ContextCompat.getDrawable(context, resId)
+        }
+    }
 
     // Secondary long-press map when Number Row is OFF (Q-P act as 1-0)
     private val secondaryKeyMap: Map<String, String> = mapOf(
@@ -370,7 +392,8 @@ class KeyboardLayout(private val context: Context) {
             } else {
                 val isWoody = (themeMode == "woody")
                 val isOnePiece = (themeMode == "onepiece")
-                val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark) Color.WHITE else Color.BLACK
+                val isPhoto = (themeMode == "photo")
+                val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
                 btn.setColorFilter(normalColor)
                 btn.animate()
                     .scaleX(1.0f)
@@ -401,8 +424,9 @@ class KeyboardLayout(private val context: Context) {
         shiftButtonRef?.let { btn ->
             val isWoody = (themeMode == "woody")
             val isOnePiece = (themeMode == "onepiece")
+            val isPhoto = (themeMode == "photo")
             val activeColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
-            val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark) Color.WHITE else Color.BLACK
+            val normalColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
             btn.setColorFilter(if (isShifted || isCapsLock) activeColor else normalColor)
         }
     }
@@ -412,10 +436,11 @@ class KeyboardLayout(private val context: Context) {
         val btn = returnButtonRef ?: return
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
+        val isPhoto = (themeMode == "photo")
         val specialKeyBg = when {
             isOnePiece -> R.drawable.key_bg_onepiece_special
             isWoody -> R.drawable.key_bg_woody_special
-            isDark -> R.drawable.key_bg_special_dark
+            isDark || isPhoto -> R.drawable.key_bg_special_dark
             else -> R.drawable.key_bg_special_light
         }
         val actionKeyBg = when {
@@ -424,14 +449,16 @@ class KeyboardLayout(private val context: Context) {
             else -> R.drawable.key_bg_blue
         }
         val textColor = when {
-            isOnePiece -> Color.WHITE
+            isOnePiece || isPhoto -> Color.WHITE
             isWoody -> Color.parseColor("#FFF3E0")
             isDark -> Color.WHITE
             else -> Color.BLACK
         }
+        val customSpecial = if (isPhoto) com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(context, customKeyOpacity, isSpecial = true) else null
+        val customAction = if (isPhoto) com.maoneart.ioskeyboard.theme.CustomThemeManager.createGlassKeyDrawable(context, customKeyOpacity, isAction = true) else null
 
         if (editorInfo == null) {
-            btn.showText("return", 15f, textColor, specialKeyBg)
+            btn.showText("return", 15f, textColor, specialKeyBg, customSpecial)
             return
         }
 
@@ -446,44 +473,44 @@ class KeyboardLayout(private val context: Context) {
 
         // 1. Web Search or Filter: Show Flat White Search Icon with Action BG (100% Dead Center)
         if (isSearchAction) {
-            btn.showIcon(R.drawable.ic_search_white, actionKeyBg)
+            btn.showIcon(R.drawable.ic_search_white, actionKeyBg, customAction)
             return
         }
 
         // 2. Multiline or No Enter Action (WhatsApp, Telegram, Notes): Always show authentic iOS "return"
         if (hasNoEnterAction || isMultiLine) {
             if (isMultiLine && imeAction == EditorInfo.IME_ACTION_SEND && !hasNoEnterAction) {
-                btn.showText("Kirim", 14f, Color.WHITE, actionKeyBg)
+                btn.showText("Kirim", 14f, Color.WHITE, actionKeyBg, customAction)
             } else {
-                btn.showText("return", 15f, textColor, specialKeyBg)
+                btn.showText("return", 15f, textColor, specialKeyBg, customSpecial)
             }
             return
         }
 
         // 3. Browser URL or Web Address: Show "Buka" (Action BG)
         if (imeAction == EditorInfo.IME_ACTION_GO || variation == InputType.TYPE_TEXT_VARIATION_URI) {
-            btn.showText("Buka", 14f, Color.WHITE, actionKeyBg)
+            btn.showText("Buka", 14f, Color.WHITE, actionKeyBg, customAction)
             return
         }
 
         // 4. Form Send Action: Show "Kirim" (Action BG)
         if (imeAction == EditorInfo.IME_ACTION_SEND) {
-            btn.showText("Kirim", 14f, Color.WHITE, actionKeyBg)
+            btn.showText("Kirim", 14f, Color.WHITE, actionKeyBg, customAction)
             return
         }
 
         // 5. Form Next / Done:
         if (imeAction == EditorInfo.IME_ACTION_NEXT) {
-            btn.showText("Lanjut", 14f, Color.WHITE, actionKeyBg)
+            btn.showText("Lanjut", 14f, Color.WHITE, actionKeyBg, customAction)
             return
         }
         if (imeAction == EditorInfo.IME_ACTION_DONE) {
-            btn.showText("Selesai", 14f, Color.WHITE, actionKeyBg)
+            btn.showText("Selesai", 14f, Color.WHITE, actionKeyBg, customAction)
             return
         }
 
         // Default: authentic iOS "return"
-        btn.showText("return", 15f, textColor, specialKeyBg)
+        btn.showText("return", 15f, textColor, specialKeyBg, customSpecial)
     }
 
     // --- 1. QWERTY LAYOUT ---
@@ -636,7 +663,7 @@ class KeyboardLayout(private val context: Context) {
         val btnShift = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_shift)
             val shiftActiveColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
             setColorFilter(if (isShifted) shiftActiveColor else specialTextColor)
@@ -658,7 +685,7 @@ class KeyboardLayout(private val context: Context) {
         val btnBackspace = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
             isClickable = true
@@ -689,7 +716,7 @@ class KeyboardLayout(private val context: Context) {
         val btn123 = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isLandscape) 1.2f else 1.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             text = if (isNumberRowEnabled) "!@#" else "123"
             setTextColor(specialTextColor)
             textSize = 15f
@@ -710,7 +737,7 @@ class KeyboardLayout(private val context: Context) {
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
             } else {
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)
                 setColorFilter(textColor)
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -726,7 +753,7 @@ class KeyboardLayout(private val context: Context) {
             val btnComma = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 text = ","
                 setTextColor(textColor)
                 textSize = 16f
@@ -753,7 +780,7 @@ class KeyboardLayout(private val context: Context) {
         val btnSpace = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, spaceKeyBg)
+            background = resolveKeyBg(spaceKeyBg, isSpecial = false)
             text = langLabel
             setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
             textSize = if (isOnePiece) 14.5f else 14f
@@ -774,7 +801,7 @@ class KeyboardLayout(private val context: Context) {
             val btnPeriod = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 text = "."
                 setTextColor(textColor)
                 textSize = 16f
@@ -791,7 +818,7 @@ class KeyboardLayout(private val context: Context) {
             val btnMic = ImageButton(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isLandscape) 0.85f else 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_mic_ios)
                 setColorFilter(specialTextColor)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
@@ -952,7 +979,7 @@ class KeyboardLayout(private val context: Context) {
         val btnShift = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_shift)
             val shiftActiveColor = if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue)
             setColorFilter(if (isShifted) shiftActiveColor else specialTextColor)
@@ -979,7 +1006,7 @@ class KeyboardLayout(private val context: Context) {
         val btnBackspace = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.45f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
             isClickable = true
@@ -1000,7 +1027,7 @@ class KeyboardLayout(private val context: Context) {
         val btn123 = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             text = if (isNumberRowEnabled) "!@#" else "123"
             setTextColor(specialTextColor)
             textSize = 15f
@@ -1019,7 +1046,7 @@ class KeyboardLayout(private val context: Context) {
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
             } else {
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)
                 setColorFilter(textColor)
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -1033,7 +1060,7 @@ class KeyboardLayout(private val context: Context) {
         val btnComma = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.8f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, keyBg)
+            background = resolveKeyBg(keyBg, isSpecial = false)
             text = ","
             setTextColor(textColor)
             textSize = 17f
@@ -1049,7 +1076,7 @@ class KeyboardLayout(private val context: Context) {
         fun createSplitSpace(): TextView = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, spaceKeyBg)
+            background = resolveKeyBg(spaceKeyBg, isSpecial = false)
             text = langLabel
             setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
             textSize = 14f
@@ -1072,7 +1099,7 @@ class KeyboardLayout(private val context: Context) {
         val btnPeriod = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.8f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, keyBg)
+            background = resolveKeyBg(keyBg, isSpecial = false)
             text = "."
             setTextColor(textColor)
             textSize = 17f
@@ -1087,7 +1114,7 @@ class KeyboardLayout(private val context: Context) {
             val btnMic = ImageButton(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.85f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_mic_ios)
                 setColorFilter(specialTextColor)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
@@ -1307,7 +1334,7 @@ class KeyboardLayout(private val context: Context) {
         val btnToggleMore = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setPadding(0, 0, 0, 0)
             text = if (!isMoreSymbols) "#+=" else (if (isNumberRowEnabled) "!@#" else "123")
             setTextColor(specialTextColor)
@@ -1323,7 +1350,7 @@ class KeyboardLayout(private val context: Context) {
         val btnNumpad = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isNumberRowEnabled) 1.0f else 1.2f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setPadding(0, 0, 0, 0)
             text = "🔢"
             setTextColor(specialTextColor)
@@ -1345,7 +1372,7 @@ class KeyboardLayout(private val context: Context) {
         val btnBackspace = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setPadding(0, 0, 0, 0)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
@@ -1369,7 +1396,7 @@ class KeyboardLayout(private val context: Context) {
         val btnAbc = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isLandscape) 1.2f else 1.35f)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             text = "ABC"
             setTextColor(specialTextColor)
             textSize = 15f
@@ -1389,7 +1416,7 @@ class KeyboardLayout(private val context: Context) {
                 background = ContextCompat.getDrawable(context, R.drawable.btn_onepiece_emoji)
                 setImageDrawable(null)
             } else {
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_emoji_smile)
                 setColorFilter(textColor)
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -1405,7 +1432,7 @@ class KeyboardLayout(private val context: Context) {
             val btnComma = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 text = ","
                 setTextColor(textColor)
                 textSize = 16f
@@ -1431,7 +1458,7 @@ class KeyboardLayout(private val context: Context) {
         val btnSpace = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, symSpaceKeyBg)
+            background = resolveKeyBg(symSpaceKeyBg, isSpecial = false)
             text = symSpaceLabel
             setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
             textSize = if (isOnePiece) 14.5f else 14f
@@ -1452,7 +1479,7 @@ class KeyboardLayout(private val context: Context) {
             val btnPeriod = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 text = "."
                 setTextColor(textColor)
                 textSize = 16f
@@ -1469,7 +1496,7 @@ class KeyboardLayout(private val context: Context) {
             val btnMic = ImageButton(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, if (isLandscape) 0.85f else 0.95f)
                     .apply { setMargins(dp(2), 0, dp(2), 0) }
-                background = ContextCompat.getDrawable(context, specialKeyBg)
+                background = resolveKeyBg(specialKeyBg, isSpecial = true)
                 setImageResource(R.drawable.ic_mic_ios)
                 setColorFilter(specialTextColor)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
@@ -1506,6 +1533,7 @@ class KeyboardLayout(private val context: Context) {
         isPhoneInput: Boolean = false,
         onKeyAction: (String) -> Unit
     ): View {
+        currentThemeMode = themeMode
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
@@ -1561,7 +1589,7 @@ class KeyboardLayout(private val context: Context) {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
                     .apply { setMargins(dp(3), 0, dp(3), 0) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 isClickable = true
                 isFocusable = false
 
@@ -1646,7 +1674,7 @@ class KeyboardLayout(private val context: Context) {
         val btnBackspace = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.85f)
                 .apply { setMargins(dp(3), 0, dp(3), 0) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
             isClickable = true
@@ -3104,7 +3132,7 @@ class KeyboardLayout(private val context: Context) {
         return KeyTextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
-            background = ContextCompat.getDrawable(context, keyBg)
+            background = resolveKeyBg(keyBg, isSpecial = false)
             setPadding(0, 0, 0, 0)
             tag = label
 
@@ -3122,6 +3150,12 @@ class KeyboardLayout(private val context: Context) {
                         padXDp = 5.0f,
                         padYDp = 12.0f,
                         shadowColor = Color.parseColor("#991A0C06")
+                    )
+                    "photo" -> setHintStyle(
+                        color = Color.parseColor("#CCF2F2F7"),
+                        padXDp = 4.0f,
+                        padYDp = 10.5f,
+                        shadowColor = Color.parseColor("#CC000000")
                     )
                     else -> {
                         val hintAlpha = (Color.alpha(textColor) * 0.45f).toInt().coerceIn(90, 150)
@@ -3151,6 +3185,8 @@ class KeyboardLayout(private val context: Context) {
                 if (isOnePiece) {
                     setTypeface(typeface, Typeface.BOLD)
                     setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#CC0A0502"))
+                } else if (currentThemeMode == "photo") {
+                    setShadowLayer(dp(1.5f).toFloat(), 0f, dp(1).toFloat(), Color.parseColor("#B3000000"))
                 }
             }
 
@@ -3205,7 +3241,8 @@ class KeyboardLayout(private val context: Context) {
         val stepDistanceY = dp(14).toFloat()
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
-        val normalTextColor = if (isOnePiece) Color.parseColor("#FFF2D6") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark) Color.WHITE else Color.BLACK
+        val isPhoto = (themeMode == "photo")
+        val normalTextColor = if (isOnePiece) Color.parseColor("#FFF2D6") else if (isWoody) Color.parseColor("#FFF3E0") else if (isDark || isPhoto) Color.WHITE else Color.BLACK
 
         fun restoreLetterKeyText() {
             for ((tv, baseChar) in letterKeyViews) {
@@ -3903,6 +3940,8 @@ class KeyboardLayout(private val context: Context) {
         onOpenSettings: () -> Unit,
         onOpenTextEdit: () -> Unit = {},
         onOpenSnippets: () -> Unit = {},
+        onOpenAiAssistant: () -> Unit = {},
+        onOpenKaomoji: () -> Unit = {},
         onToggleOneHanded: () -> Unit = {},
         onCloseAction: () -> Unit
     ): View {
@@ -4043,13 +4082,21 @@ class KeyboardLayout(private val context: Context) {
         headerRow.addView(btnClose)
         mainLayout.addView(headerRow)
 
-        // Pro Tools Quick Action Strip (Text Edit Pro, Quick Snippets, One-Handed Mode)
-        val toolsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        // Pro Tools Quick Action Strip (AI Assistant, Kaomoji, Text Edit Pro, Quick Snippets, One-Handed Mode)
+        val toolsScroll = android.widget.HorizontalScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(34)
             ).apply { setMargins(0, 0, 0, dp(6)) }
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val toolsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
         val oneHandLabel = when (oneHandedMode) {
             "right" -> "🤚 Kanan"
@@ -4057,6 +4104,8 @@ class KeyboardLayout(private val context: Context) {
             else -> "🤚 1 Tangan"
         }
         val proTools = listOf(
+            Triple("✨ AI Tulis", false, onOpenAiAssistant),
+            Triple("(◕‿◕) Kaomoji", false, onOpenKaomoji),
             Triple("✂️ Edit Teks", false, onOpenTextEdit),
             Triple("💬 Balasan", false, onOpenSnippets),
             Triple(oneHandLabel, oneHandedMode != "off", onToggleOneHanded)
@@ -4064,14 +4113,18 @@ class KeyboardLayout(private val context: Context) {
         for ((idx, tool) in proTools.withIndex()) {
             val (label, isActive, action) = tool
             val chip = TextView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply {
-                    setMargins(if (idx == 0) 0 else dp(3), 0, if (idx == proTools.lastIndex) 0 else dp(3), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply {
+                    setMargins(if (idx == 0) 0 else dp(4), 0, if (idx == proTools.lastIndex) 0 else dp(4), 0)
                 }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(9).toFloat()
                     setColor(if (isActive) Color.parseColor("#007AFF") else surfaceColor)
                 }
+                setPadding(dp(11), 0, dp(11), 0)
                 text = label
                 setTextColor(if (isActive) Color.WHITE else textColor)
                 textSize = 11.5f
@@ -4087,7 +4140,8 @@ class KeyboardLayout(private val context: Context) {
             }
             toolsRow.addView(chip)
         }
-        mainLayout.addView(toolsRow)
+        toolsScroll.addView(toolsRow)
+        mainLayout.addView(toolsScroll)
 
         // Grid of Apps in a Smooth ScrollView
         val scrollView = ScrollView(context).apply {
@@ -4591,7 +4645,7 @@ class KeyboardLayout(private val context: Context) {
             val tv = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
                     .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
-                background = ContextCompat.getDrawable(context, keyBg)
+                background = resolveKeyBg(keyBg, isSpecial = false)
                 text = label
                 setTextColor(textColor)
                 textSize = 18f
@@ -4666,7 +4720,7 @@ class KeyboardLayout(private val context: Context) {
         btnSelectToggle = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f)
                 .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             text = "Pilih"
             setTextColor(specialTextColor)
             textSize = 12.5f
@@ -4699,7 +4753,7 @@ class KeyboardLayout(private val context: Context) {
         val btnBack = ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f)
                 .apply { setMargins(dp(2.5f), dp(2), dp(2.5f), dp(2)) }
-            background = ContextCompat.getDrawable(context, specialKeyBg)
+            background = resolveKeyBg(specialKeyBg, isSpecial = true)
             setImageResource(R.drawable.ic_backspace)
             setColorFilter(specialTextColor)
             isClickable = true
@@ -5030,6 +5084,424 @@ class KeyboardLayout(private val context: Context) {
         scroll.addView(grid)
         mainLayout.addView(scroll)
         root.addView(mainLayout)
+        return root
+    }
+
+    // --- 7. AI WRITING ASSISTANT PANEL (via 9Router Local AI Gateway) ---
+    class AiPanelController(
+        val tvStatus: TextView,
+        val tvPreview: TextView,
+        val btnReplace: TextView,
+        val btnInsert: TextView
+    ) {
+        var latestResult: String = ""
+        fun updateState(status: String, preview: String, hasOutput: Boolean) {
+            tvStatus.text = status
+            tvPreview.text = preview
+            if (hasOutput) latestResult = preview
+            btnReplace.alpha = if (hasOutput) 1f else 0.45f
+            btnInsert.alpha = if (hasOutput) 1f else 0.45f
+            btnReplace.isEnabled = hasOutput
+            btnInsert.isEnabled = hasOutput
+        }
+    }
+
+    fun createAiAssistantView(
+        isDark: Boolean,
+        themeMode: String = "auto",
+        initialContextPreview: String,
+        onRunAction: (com.maoneart.ioskeyboard.ai.AiAssistantManager.Action, AiPanelController) -> Unit,
+        onReplaceText: (String) -> Unit,
+        onInsertText: (String) -> Unit,
+        onOpenAiSettings: () -> Unit,
+        onCloseAction: () -> Unit
+    ): View {
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+        val isPhoto = (themeMode == "photo")
+        val textColor = when {
+            isOnePiece -> Color.parseColor("#FFE082")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark || isPhoto -> Color.WHITE
+            else -> Color.parseColor("#111827")
+        }
+        val subColor = when {
+            isOnePiece || isWoody -> Color.parseColor("#D7B48A")
+            isDark || isPhoto -> Color.parseColor("#AEAEB2")
+            else -> Color.parseColor("#636366")
+        }
+        val cardBg = when {
+            isOnePiece -> Color.parseColor("#B32A0E06")
+            isWoody -> Color.parseColor("#803A2213")
+            isPhoto -> Color.parseColor("#A61C1C22")
+            isDark -> Color.parseColor("#2C2C2E")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val pillBg = when {
+            isOnePiece -> Color.parseColor("#CC2A0E06")
+            isWoody -> Color.parseColor("#992A180D")
+            isPhoto -> Color.parseColor("#B32C2C34")
+            isDark -> Color.parseColor("#3A3A3C")
+            else -> Color.parseColor("#E5E5EA")
+        }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+
+        // Header
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)).apply {
+                setMargins(0, 0, 0, dp(4))
+            }
+        }
+        header.addView(TextView(context).apply {
+            text = "✨ AI Assistant"
+            setTextColor(textColor)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        val tvStatus = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(8), 0, dp(6), 0)
+            }
+            text = if (initialContextPreview.isNotBlank()) "9Router Siap" else "Ketik/salin teks dulu"
+            setTextColor(subColor)
+            textSize = 11f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        header.addView(tvStatus)
+
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { setMargins(0, 0, dp(5), 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(pillBg) }
+            gravity = Gravity.CENTER
+            text = "⚙"
+            setTextColor(textColor)
+            textSize = 12.5f
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onOpenAiSettings()
+            }
+        })
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(pillBg) }
+            gravity = Gravity.CENTER
+            text = "✕"
+            setTextColor(textColor)
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onCloseAction()
+            }
+        })
+        root.addView(header)
+
+        // Scrollable Output/Context Preview Box
+        val previewScroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f).apply {
+                setMargins(0, 0, 0, dp(5))
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(cardBg)
+            }
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        val tvPreview = TextView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            text = if (initialContextPreview.isNotBlank()) {
+                "Teks terdeteksi:\n$initialContextPreview"
+            } else {
+                "Ketik kalimat di kotak teks atau salin pesan chat, lalu pilih aksi AI di bawah."
+            }
+            setTextColor(textColor)
+            textSize = 12.5f
+        }
+        previewScroll.addView(tvPreview)
+        root.addView(previewScroll)
+
+        // Bottom Apply Row (initialized before action buttons so controller can wire them)
+        val applyRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                setMargins(0, dp(4), 0, 0)
+            }
+        }
+        val btnInsert = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(4), 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(9).toFloat(); setColor(pillBg) }
+            text = "+ Sisipkan"
+            setTextColor(textColor)
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            alpha = 0.45f
+            isEnabled = false
+            isClickable = true
+        }
+        val btnReplace = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(4), 0, 0, 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(9).toFloat(); setColor(Color.parseColor("#007AFF")) }
+            text = "✓ Ganti Teks"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            alpha = 0.45f
+            isEnabled = false
+            isClickable = true
+        }
+        val controller = AiPanelController(tvStatus, tvPreview, btnReplace, btnInsert)
+        btnInsert.setOnClickListener {
+            if (controller.latestResult.isNotBlank()) {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onInsertText(controller.latestResult)
+            }
+        }
+        btnReplace.setOnClickListener {
+            if (controller.latestResult.isNotBlank()) {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onReplaceText(controller.latestResult)
+            }
+        }
+
+        // 2x3 Action Grid
+        val actions = com.maoneart.ioskeyboard.ai.AiAssistantManager.Action.values().toList()
+        for (rowChunk in actions.chunked(3)) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                    setMargins(0, dp(2), 0, dp(2))
+                }
+            }
+            for ((idx, act) in rowChunk.withIndex()) {
+                val btn = TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                        setMargins(if (idx == 0) 0 else dp(3), 0, if (idx == rowChunk.lastIndex) 0 else dp(3), 0)
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(8).toFloat()
+                        setColor(cardBg)
+                    }
+                    text = act.label
+                    setTextColor(textColor)
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    isClickable = true
+                    setupInstantTouch(this) { onRunAction(act, controller) }
+                }
+                row.addView(btn)
+            }
+            root.addView(row)
+        }
+
+        applyRow.addView(btnInsert)
+        applyRow.addView(btnReplace)
+        root.addView(applyRow)
+        return root
+    }
+
+    // --- 8. KAOMOJI & AESTHETIC SYMBOLS BOARD (with Persistent Recent Favorites) ---
+    fun createKaomojiView(
+        isDark: Boolean,
+        themeMode: String = "auto",
+        categories: List<com.maoneart.ioskeyboard.emoji.KaomojiManager.Category>,
+        onInsertItem: (String) -> Unit,
+        onBackspace: () -> Unit,
+        onCloseAction: () -> Unit
+    ): View {
+        val isWoody = (themeMode == "woody")
+        val isOnePiece = (themeMode == "onepiece")
+        val isPhoto = (themeMode == "photo")
+        val textColor = when {
+            isOnePiece -> Color.parseColor("#FFE082")
+            isWoody -> Color.parseColor("#FFF3E0")
+            isDark || isPhoto -> Color.WHITE
+            else -> Color.parseColor("#111827")
+        }
+        val cardBg = when {
+            isOnePiece -> Color.parseColor("#B32A0E06")
+            isWoody -> Color.parseColor("#803A2213")
+            isPhoto -> Color.parseColor("#A61C1C22")
+            isDark -> Color.parseColor("#2C2C2E")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val pillBg = when {
+            isOnePiece -> Color.parseColor("#CC2A0E06")
+            isWoody -> Color.parseColor("#992A180D")
+            isPhoto -> Color.parseColor("#B32C2C34")
+            isDark -> Color.parseColor("#3A3A3C")
+            else -> Color.parseColor("#E5E5EA")
+        }
+
+        var selectedCatIdx = 0
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+
+        val tabsScroll = android.widget.HorizontalScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)).apply {
+                setMargins(0, 0, 0, dp(4))
+            }
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val tabsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        tabsScroll.addView(tabsRow)
+        root.addView(tabsScroll)
+
+        val gridScroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+        }
+        val gridContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        }
+        gridScroll.addView(gridContainer)
+        root.addView(gridScroll)
+
+        val tabViews = mutableListOf<TextView>()
+
+        fun renderCategory(index: Int) {
+            selectedCatIdx = index.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+            for ((i, tv) in tabViews.withIndex()) {
+                val active = (i == selectedCatIdx)
+                tv.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (active) Color.parseColor("#007AFF") else pillBg)
+                }
+                tv.setTextColor(if (active) Color.WHITE else textColor)
+            }
+            gridContainer.removeAllViews()
+            val cat = categories.getOrNull(selectedCatIdx) ?: return
+            val cols = if (isLandscape) (cat.columns + 1) else cat.columns
+            val itemHeight = if (cat.columns >= 6) dp(38) else dp(36)
+            val fontSp = if (cat.columns >= 6) 18f else 12.5f
+
+            for (rowItems in cat.items.chunked(cols)) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, itemHeight).apply {
+                        setMargins(0, dp(2), 0, dp(2))
+                    }
+                }
+                for (item in rowItems) {
+                    val cell = TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(dp(2.5f), 0, dp(2.5f), 0)
+                        }
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(8).toFloat()
+                            setColor(cardBg)
+                        }
+                        text = item
+                        setTextColor(textColor)
+                        textSize = fontSp
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        isClickable = true
+                        isFocusable = false
+                        setupInstantTouch(this) { onInsertItem(item) }
+                    }
+                    row.addView(cell)
+                }
+                repeat(cols - rowItems.size) {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(2.5f), 0, dp(2.5f), 0) }
+                    })
+                }
+                gridContainer.addView(row)
+            }
+            gridScroll.scrollTo(0, 0)
+        }
+
+        for ((idx, cat) in categories.withIndex()) {
+            val tab = TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                    setMargins(0, 0, dp(5), 0)
+                }
+                setPadding(dp(11), 0, dp(11), 0)
+                gravity = Gravity.CENTER
+                text = cat.tabLabel
+                textSize = 11.5f
+                setTypeface(typeface, Typeface.BOLD)
+                isClickable = true
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    renderCategory(idx)
+                }
+            }
+            tabViews.add(tab)
+            tabsRow.addView(tab)
+        }
+        renderCategory(0)
+
+        // Bottom Bar: ABC | Space | Backspace
+        val bottomBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply {
+                setMargins(0, dp(4), 0, 0)
+            }
+        }
+        bottomBar.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f).apply { setMargins(0, 0, dp(4), 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(8).toFloat(); setColor(pillBg) }
+            text = "ABC"
+            setTextColor(textColor)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            isClickable = true
+            setupInstantTouch(this) { onCloseAction() }
+        })
+        bottomBar.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2.4f).apply { setMargins(dp(2), 0, dp(2), 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(8).toFloat(); setColor(cardBg) }
+            text = "spasi"
+            setTextColor(textColor)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            isClickable = true
+            setupInstantTouch(this) { onInsertItem(" ") }
+        })
+        bottomBar.addView(ImageButton(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.4f).apply { setMargins(dp(4), 0, 0, 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(8).toFloat(); setColor(pillBg) }
+            setImageResource(R.drawable.ic_backspace)
+            setColorFilter(textColor)
+            isClickable = true
+            setupRapidBackspaceTouch(this, onBackspace = onBackspace)
+        })
+        root.addView(bottomBar)
         return root
     }
 
