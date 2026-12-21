@@ -598,12 +598,12 @@ class KeyboardLayout(private val context: Context) {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         0,
-                        0.80f
+                        0.86f
                     ).apply { setMargins(dp(2), dp(1), dp(2), dp(2)) }
                 }
                 for (digit in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
                     val btn = createKeyButton(digit, 1.0f, keyBg, textColor, onKeyAction, baseChar = digit).apply {
-                        textSize = 16.5f
+                        textSize = 17.5f
                     }
                     numRow.addView(btn)
                 }
@@ -896,7 +896,7 @@ class KeyboardLayout(private val context: Context) {
 
         // Optional Split Number Row: 1 2 3 4 5 | [gap] | 6 7 8 9 0
         if (isNumberRowEnabled) {
-            val rNum = newSplitRow(0.78f)
+            val rNum = newSplitRow(0.82f)
             for (d in listOf("1", "2", "3", "4", "5")) {
                 rNum.addView(createKeyButton(d, 1.0f, keyBg, textColor, onKeyAction, baseChar = d).apply {
                     textSize = 15.5f

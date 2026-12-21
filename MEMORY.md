@@ -835,3 +835,8 @@
 - **Kesetaraan Ukuran & Simetri Simbol Kiri-Kanan** ([KeyboardLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/KeyboardLayout.kt)):
   - Mengganti panah `←`/`→` di halaman `#+=` menjadi pasangan tipografi anti-Samsung-hijack `⟵`/`⟶` yang 100% identik ukurannya.
   - Menyeragamkan ukuran font seluruh 3 baris halaman Simbol (`20sp` portrait / `17.5sp` landscape), menyetarakan bobot tombol kiri-kanan Row 3 (`#+= 1.4f` vs `⌫ 1.4f`, `🔢 1.0f`, simbol `1.0f`), dan menyamakan seluruh tombol panah di Panel Edit Teks Pro (`⇤/▲/⇥/◀/▼/▶ = 1.0f`).
+
+### Milestone 2026-12-21 — Anti-Clip Popup Preview Baris Angka & Tepi Layar (`v1.2.4`, `versionCode 125`)
+- **Anti-Kepotong Balon Preview Baris Angka `1–0` & Tuts Tepi** ([QuickPathContainerLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/swipe/QuickPathContainerLayout.kt), [KeyboardLayout.kt](file:///sdcard/www/MaoneArtKeyboard/app/src/main/java/com/maoneart/ioskeyboard/keyboard/KeyboardLayout.kt)):
+  - Menghitung headroom aktual di atas `QuickPathContainerLayout` dalam window IME dan meng-clamp `targetY` (`>= -(headroomAbove - 2dp)`) serta `targetX` (`2dp .. width - popupW - 2dp`) sehingga balon angka `1–0` maupun tombol ujung kiri/kanan (`1`, `0`, `Q`, `P`) tidak pernah terpotong batas atas/samping window IME.
+  - Menyelaraskan dimensi balon (`46dp x 52dp`) dengan `Gravity.CENTER` & `includeFontPadding = false`, serta menaikkan bobot tinggi baris angka permanen ke `0.86f` (`17.5sp`) agar angka lega dan utuh.

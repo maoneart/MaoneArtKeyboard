@@ -72,16 +72,17 @@ class QuickPathContainerLayout(
         keyPopupPositions.clear()
     }
 
-    private val popupW = (48 * resources.displayMetrics.density).toInt()
-    private val popupH = (60 * resources.displayMetrics.density).toInt()
-    private val popupOffsetTop = (8 * resources.displayMetrics.density).toInt()
+    private val popupW = (46 * resources.displayMetrics.density).toInt()
+    private val popupH = (52 * resources.displayMetrics.density).toInt()
+    private val popupOffsetTop = (6 * resources.displayMetrics.density).toInt()
 
-    // Authentic Apple iOS Key Preview Bubble
+    // Authentic Apple iOS Key Preview Bubble (Centered & Anti-Clip Safe for Top Number Row)
     private val tvPopupChar = TextView(context).apply {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-        setPadding(0, (7 * resources.displayMetrics.density).toInt(), 0, 0)
-        textSize = 27f
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, (4 * resources.displayMetrics.density).toInt())
+        textSize = 25f
+        includeFontPadding = false
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
 
@@ -159,9 +160,26 @@ class QuickPathContainerLayout(
         var pos = keyPopupPositions[keyView]
         if (pos == null) {
             val rel = computeRelativeOffset(keyView) ?: return
+            val density = resources.displayMetrics.density
+            // Compute actual headroom above this container inside the IME window (e.g. topToolbar height)
+            var headroomAbove = 0f
+            var p: View? = this
+            while (p != null) {
+                headroomAbove += p.top.toFloat()
+                val nextParent = p.parent as? View ?: break
+                if (nextParent.id == android.R.id.content) break
+                p = nextParent
+            }
+            val safeMinY = -(headroomAbove - 2f * density).coerceAtLeast(0f)
+
             val keyCenterX = rel.first + keyView.width / 2f
-            val targetX = keyCenterX - popupW / 2f
-            val targetY = rel.second - popupH + popupOffsetTop.toFloat()
+            val rawTargetX = keyCenterX - popupW / 2f
+            val maxX = (width - popupW - 2f * density).coerceAtLeast(2f * density)
+            val targetX = rawTargetX.coerceIn(2f * density, maxX)
+
+            val rawTargetY = rel.second - popupH + popupOffsetTop.toFloat()
+            val targetY = rawTargetY.coerceAtLeast(safeMinY)
+
             pos = Pair(targetX, targetY)
             keyPopupPositions[keyView] = pos
         }
