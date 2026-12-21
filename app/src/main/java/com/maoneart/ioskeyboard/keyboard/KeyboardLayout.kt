@@ -1369,6 +1369,9 @@ class KeyboardLayout(private val context: Context) {
             else -> Color.parseColor("#8E8E93")
         }
 
+        val symRowWeight = if (isNumberRowEnabled) 1.28f else 1.0f
+        val symRow3Weight = if (isNumberRowEnabled) 1.30f else 1.0f
+        // Total weight with number row ON = 1.28 + 1.28 + 1.30 + 1.0 = 4.86f (exact match with QWERTY 0.86 + 1 + 1 + 1 + 1 = 4.86f!)
         fun createSymbolRow(keys: List<String>): LinearLayout {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1376,7 +1379,7 @@ class KeyboardLayout(private val context: Context) {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     0,
-                    1.0f
+                    symRowWeight
                 ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             }
             for (k in keys) {
@@ -1397,7 +1400,7 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
-                1.0f
+                symRow3Weight
             ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         }
 
@@ -1523,8 +1526,8 @@ class KeyboardLayout(private val context: Context) {
         val spaceWeight = if (isLandscape) {
             2.5f
         } else {
-            if (isOnePiece) {
-                if (isDictationEnabled) 3.5f else 4.3f
+            if (isOnePiece || isAvengers) {
+                if (isDictationEnabled) 3.55f else 4.35f
             } else {
                 if (isDictationEnabled) 3.6f else 4.4f
             }
