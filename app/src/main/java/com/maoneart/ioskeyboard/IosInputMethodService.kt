@@ -86,11 +86,15 @@ class IosInputMethodService : InputMethodService() {
     private lateinit var voiceDictationManager: com.maoneart.ioskeyboard.dictation.VoiceDictationManager
     private lateinit var quickPathEngine: com.maoneart.ioskeyboard.keyboard.swipe.QuickPathEngine
 
-    // AI Assistant Context Snapshot
+    // AI Assistant Context Snapshot & Custom Prompt State
     private var aiSourceText: String = ""
     private var aiTargetMode: String = "none" // "selection", "translate", "field", "clipboard", "none"
     private var aiFieldBeforeLen: Int = 0
     private var aiFieldAfterLen: Int = 0
+    private var aiCustomPrompt: String = ""
+    private var isAiPromptPanelMode: Boolean = false
+    private var autoRunAiCustomPrompt: Boolean = false
+    private var aiPreserveContextOnce: Boolean = false
     private var aiJob: Job? = null
 
     private var currentMode = Mode.QWERTY
@@ -1285,12 +1289,27 @@ class IosInputMethodService : InputMethodService() {
 
     private fun closeTranslatePanel() {
         isTranslatePanelOpen = false
+        isAiPromptPanelMode = false
         translatePanelBuffer.clear()
         translateCursorPosition = 0
+        layoutTranslateLangs?.visibility = View.VISIBLE
+        btnTranslateSend?.text = "Kirim"
         scrollTranslateInput?.scrollTo(0, 0)
         if (currentMode != Mode.QWERTY) {
             switchMode(Mode.QWERTY)
         }
+        updateTranslatePanelUI()
+    }
+
+    private fun openAiPromptComposer() {
+        isAiPromptPanelMode = true
+        isTranslatePanelOpen = true
+        aiPreserveContextOnce = true
+        translatePanelBuffer.clear()
+        translatePanelBuffer.append(aiCustomPrompt)
+        translateCursorPosition = translatePanelBuffer.length
+        if (isFontsPanelOpen) closeFontsPanel()
+        switchMode(Mode.QWERTY)
         updateTranslatePanelUI()
     }
 
@@ -1581,20 +1600,36 @@ class IosInputMethodService : InputMethodService() {
                 tvTranslateInputBox?.background = null
                 tvTranslateInputBox?.setTextColor(translateBoxTextColor)
 
-                val src = prefs.translateSourceLang.uppercase()
-                val tgt = prefs.translateTargetLang.uppercase()
-                tvTranslateLangPair?.text = "🌐 $src ⇄ $tgt"
-
-                val statusColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
-                tvTranslateStatus?.setTextColor(statusColor)
-
-                if (translatePanelBuffer.isEmpty()) {
-                    tvTranslateStatus?.text = "✦ Ketik kalimat lalu tap Kirim"
+                if (isAiPromptPanelMode) {
+                    layoutTranslateLangs?.visibility = View.GONE
+                    tvTranslateLangPair?.text = "✨ Prompt"
+                    btnTranslateSend?.text = "Jalankan"
+                    val statusColor = if (isAvengers) Color.parseColor("#8CCCA0") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
+                    tvTranslateStatus?.setTextColor(statusColor)
+                    tvTranslateStatus?.text = if (translatePanelBuffer.isEmpty()) {
+                        "✨ Ketik perintah AI lalu tap Jalankan"
+                    } else {
+                        "✨ Prompt siap dijalankan (${aiAssistantManager.currentProvider().displayName})"
+                    }
+                    updateTranslateInputBoxVisual()
                 } else {
-                    tvTranslateStatus?.text = "✦ Kalimat siap ($src ➔ $tgt)"
+                    layoutTranslateLangs?.visibility = View.VISIBLE
+                    btnTranslateSend?.text = "Kirim"
+                    val src = prefs.translateSourceLang.uppercase()
+                    val tgt = prefs.translateTargetLang.uppercase()
+                    tvTranslateLangPair?.text = "🌐 $src ⇄ $tgt"
+
+                    val statusColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
+                    tvTranslateStatus?.setTextColor(statusColor)
+
+                    if (translatePanelBuffer.isEmpty()) {
+                        tvTranslateStatus?.text = "✦ Ketik kalimat lalu tap Kirim"
+                    } else {
+                        tvTranslateStatus?.text = "✦ Kalimat siap ($src ➔ $tgt)"
+                    }
+                    updateTranslateInputBoxVisual()
+                    renderQuickLanguageChips()
                 }
-                updateTranslateInputBoxVisual()
-                renderQuickLanguageChips()
             } else {
                 translatePanel?.visibility = View.GONE
                 translatePanelBuffer.clear()
@@ -1607,6 +1642,24 @@ class IosInputMethodService : InputMethodService() {
 
     private fun sendTranslatedSentence() {
         val sentence = translatePanelBuffer.toString().trim()
+        if (isAiPromptPanelMode) {
+            if (sentence.isEmpty()) {
+                tvTranslateStatus?.text = "Ketik prompt AI terlebih dahulu..."
+                return
+            }
+            aiCustomPrompt = sentence
+            autoRunAiCustomPrompt = true
+            aiPreserveContextOnce = true
+            isAiPromptPanelMode = false
+            isTranslatePanelOpen = false
+            translatePanelBuffer.clear()
+            translateCursorPosition = 0
+            layoutTranslateLangs?.visibility = View.VISIBLE
+            btnTranslateSend?.text = "Kirim"
+            translatePanel?.visibility = View.GONE
+            switchMode(Mode.AI_ASSISTANT)
+            return
+        }
         if (sentence.isEmpty()) {
             tvTranslateStatus?.text = "Ketik kalimat terlebih dahulu..."
             return
@@ -1973,10 +2026,25 @@ class IosInputMethodService : InputMethodService() {
                 Mode.AI_ASSISTANT -> {
                     captureAiInputContext()
                     val previewText = aiSourceText.take(280)
+                    val provLabel = when (aiAssistantManager.currentProvider()) {
+                        com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.GEMINI -> "Gemini"
+                        com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.CLAUDE -> "Claude"
+                        com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.OPENAI -> "OpenAI"
+                        com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.ANTIGRAVITY -> "Antigravity"
+                        com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.CUSTOM -> "Custom"
+                    }
                     layoutEngine.createAiAssistantView(
                         isDark = isDark,
                         themeMode = prefs.themeMode,
+                        providerLabel = provLabel,
                         initialContextPreview = previewText,
+                        customPromptText = aiCustomPrompt,
+                        onEditCustomPrompt = {
+                            openAiPromptComposer()
+                        },
+                        onRunCustomPrompt = { controller ->
+                            runAiCustomPrompt(controller)
+                        },
                         onRunAction = { action, controller ->
                             runAiWritingAction(action, controller)
                         },
@@ -1999,7 +2067,15 @@ class IosInputMethodService : InputMethodService() {
                         },
                         onCloseAction = {
                             aiJob?.cancel()
+                            autoRunAiCustomPrompt = false
+                            aiPreserveContextOnce = false
                             switchMode(Mode.QWERTY)
+                        },
+                        onControllerReady = { controller ->
+                            if (autoRunAiCustomPrompt && aiCustomPrompt.isNotBlank()) {
+                                autoRunAiCustomPrompt = false
+                                runAiCustomPrompt(controller)
+                            }
                         }
                     )
                 }
@@ -2036,6 +2112,10 @@ class IosInputMethodService : InputMethodService() {
     }
 
     private fun captureAiInputContext() {
+        if (aiPreserveContextOnce) {
+            aiPreserveContextOnce = false
+            return
+        }
         aiSourceText = ""
         aiTargetMode = "none"
         aiFieldBeforeLen = 0
@@ -2098,6 +2178,28 @@ class IosInputMethodService : InputMethodService() {
         controller.updateState("Memproses ${action.label}...", "Menghubungi ${aiAssistantManager.currentProvider().displayName}...", false)
         aiJob = serviceScope.launch {
             val res = aiAssistantManager.processText(source, action)
+            if (currentMode != Mode.AI_ASSISTANT) return@launch
+            if (res.success) {
+                val tag = if (res.usedModel.isNotEmpty()) "Selesai • ${res.usedModel}" else "Selesai"
+                controller.updateState(tag, res.output, true)
+                audioHaptic.triggerHapticFeedback()
+            } else {
+                controller.updateState("Gagal", res.output, false)
+            }
+        }
+    }
+
+    private fun runAiCustomPrompt(controller: KeyboardLayout.AiPanelController) {
+        val prompt = aiCustomPrompt.trim()
+        if (prompt.isEmpty()) {
+            openAiPromptComposer()
+            return
+        }
+        aiJob?.cancel()
+        val providerName = aiAssistantManager.currentProvider().displayName
+        controller.updateState("Memproses...", "Menghubungi $providerName...", false)
+        aiJob = serviceScope.launch {
+            val res = aiAssistantManager.processCustomPrompt(prompt, aiSourceText)
             if (currentMode != Mode.AI_ASSISTANT) return@launch
             if (res.success) {
                 val tag = if (res.usedModel.isNotEmpty()) "Selesai • ${res.usedModel}" else "Selesai"

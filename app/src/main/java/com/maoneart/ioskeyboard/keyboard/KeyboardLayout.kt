@@ -5289,37 +5289,48 @@ class KeyboardLayout(private val context: Context) {
     fun createAiAssistantView(
         isDark: Boolean,
         themeMode: String = "auto",
+        providerLabel: String = "OpenAI",
         initialContextPreview: String,
+        customPromptText: String = "",
+        onEditCustomPrompt: () -> Unit = {},
+        onRunCustomPrompt: (AiPanelController) -> Unit = {},
         onRunAction: (com.maoneart.ioskeyboard.ai.AiAssistantManager.Action, AiPanelController) -> Unit,
         onReplaceText: (String) -> Unit,
         onInsertText: (String) -> Unit,
         onOpenAiSettings: () -> Unit,
-        onCloseAction: () -> Unit
+        onCloseAction: () -> Unit,
+        onControllerReady: (AiPanelController) -> Unit = {}
     ): View {
         val isWoody = (themeMode == "woody")
         val isOnePiece = (themeMode == "onepiece")
         val isAvengers = (themeMode == "avengers")
         val isPhoto = (themeMode == "photo")
+        val accentColor = if (isAvengers) Color.parseColor("#2ECC71") else Color.parseColor("#007AFF")
         val textColor = when {
             isAvengers -> Color.parseColor("#C2F5D0")
             isOnePiece -> Color.parseColor("#FFE082")
             isWoody -> Color.parseColor("#FFF3E0")
             isDark || isPhoto -> Color.WHITE
-            else -> Color.parseColor("#111827")
+            else -> Color.parseColor("#1C1C1E")
         }
         val subColor = when {
             isAvengers -> Color.parseColor("#8CCCA0")
             isOnePiece || isWoody -> Color.parseColor("#D7B48A")
             isDark || isPhoto -> Color.parseColor("#AEAEB2")
-            else -> Color.parseColor("#636366")
+            else -> Color.parseColor("#8E8E93")
         }
         val cardBg = when {
             isAvengers -> Color.parseColor("#CC0F271C")
             isOnePiece -> Color.parseColor("#B32A0E06")
             isWoody -> Color.parseColor("#803A2213")
-            isPhoto -> Color.parseColor("#A61C1C22")
+            isPhoto -> Color.parseColor("#B31C1C22")
             isDark -> Color.parseColor("#2C2C2E")
             else -> Color.parseColor("#FFFFFF")
+        }
+        val strokeColor = when {
+            isAvengers -> Color.parseColor("#662ECC71")
+            isDark || isPhoto -> Color.parseColor("#33FFFFFF")
+            else -> Color.parseColor("#E5E5EA")
         }
         val pillBg = when {
             isAvengers -> Color.parseColor("#CC183D2B")
@@ -5336,30 +5347,57 @@ class KeyboardLayout(private val context: Context) {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
 
-        // Header
+        // 1. Sleek Header: Sparkle Icon + AI Tulis + Active Provider Badge + Settings + Close
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)).apply {
-                setMargins(0, 0, 0, dp(4))
+                setMargins(0, 0, 0, dp(6))
             }
         }
+        header.addView(ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { setMargins(0, 0, dp(5), 0) }
+            setImageResource(R.drawable.ic_sf_sparkle)
+            setColorFilter(accentColor)
+        })
         header.addView(TextView(context).apply {
-            text = "✨ AI Assistant"
+            text = "AI Tulis"
             setTextColor(textColor)
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(20)).apply {
+                setMargins(dp(7), 0, dp(6), 0)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(36, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(8), 0, dp(8), 0)
+            gravity = Gravity.CENTER
+            text = providerLabel
+            setTextColor(accentColor)
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onOpenAiSettings()
+            }
         })
         val tvStatus = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(dp(8), 0, dp(6), 0)
+                setMargins(0, 0, dp(6), 0)
             }
-            text = if (initialContextPreview.isNotBlank()) "AI Siap" else "Ketik/salin teks dulu"
+            text = if (initialContextPreview.isNotBlank()) "Siap" else ""
             setTextColor(subColor)
             textSize = 11f
+            gravity = Gravity.END
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -5394,44 +5432,46 @@ class KeyboardLayout(private val context: Context) {
         })
         root.addView(header)
 
-        // Scrollable Output/Context Preview Box
+        // 2. Spacious Scrollable Output/Context Preview Card
         val previewScroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f).apply {
-                setMargins(0, 0, 0, dp(5))
+                setMargins(0, 0, 0, dp(6))
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(12).toFloat()
                 setColor(cardBg)
+                setStroke(1, strokeColor)
             }
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
         }
         val tvPreview = TextView(context).apply {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             text = if (initialContextPreview.isNotBlank()) {
-                "Teks terdeteksi:\n$initialContextPreview"
+                "Konteks:\n$initialContextPreview"
             } else {
-                "Ketik kalimat di kotak teks atau salin pesan chat, lalu pilih aksi AI di bawah."
+                "Ketuk kolom prompt di bawah untuk menulis perintah bebas, atau pilih aksi cepat."
             }
             setTextColor(textColor)
-            textSize = 12.5f
+            textSize = 13f
+            setLineSpacing(dp(2).toFloat(), 1.0f)
         }
         previewScroll.addView(tvPreview)
         root.addView(previewScroll)
 
-        // Bottom Apply Row (initialized before action buttons so controller can wire them)
+        // 3. Bottom Apply Row (initialized before actions so controller can reference buttons)
         val applyRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply {
-                setMargins(0, dp(4), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply {
+                setMargins(0, dp(5), 0, 0)
             }
         }
         val btnInsert = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(4), 0) }
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(9).toFloat(); setColor(pillBg) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(10).toFloat(); setColor(pillBg) }
             text = "+ Sisipkan"
             setTextColor(textColor)
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             alpha = 0.45f
@@ -5440,10 +5480,10 @@ class KeyboardLayout(private val context: Context) {
         }
         val btnReplace = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(4), 0, 0, 0) }
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(9).toFloat(); setColor(Color.parseColor("#007AFF")) }
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(10).toFloat(); setColor(accentColor) }
             text = "✓ Ganti Teks"
             setTextColor(Color.WHITE)
-            textSize = 12.5f
+            textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             alpha = 0.45f
@@ -5464,42 +5504,106 @@ class KeyboardLayout(private val context: Context) {
             }
         }
 
-        // 2x3 Action Grid
-        val actions = com.maoneart.ioskeyboard.ai.AiAssistantManager.Action.values().toList()
-        for (rowChunk in actions.chunked(3)) {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply {
-                    setMargins(0, dp(2), 0, dp(2))
-                }
+        // 4. Interactive Custom Prompt Bar (tap to type with full QWERTY keyboard!)
+        val promptBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
+                setMargins(0, 0, 0, dp(5))
             }
-            for ((idx, act) in rowChunk.withIndex()) {
-                val btn = TextView(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                        setMargins(if (idx == 0) 0 else dp(3), 0, if (idx == rowChunk.lastIndex) 0 else dp(3), 0)
-                    }
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(8).toFloat()
-                        setColor(cardBg)
-                    }
-                    text = act.label
-                    setTextColor(textColor)
-                    textSize = 11.5f
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    isClickable = true
-                    setupInstantTouch(this) { onRunAction(act, controller) }
-                }
-                row.addView(btn)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(cardBg)
+                setStroke(dp(1), strokeColor)
             }
-            root.addView(row)
+            setPadding(dp(12), 0, dp(6), 0)
         }
+        val tvPromptInput = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
+            text = if (customPromptText.isNotBlank()) customPromptText else "Tulis prompt AI sendiri..."
+            setTextColor(if (customPromptText.isNotBlank()) textColor else subColor)
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onEditCustomPrompt()
+            }
+        }
+        val btnRunPrompt = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(28))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(9).toFloat()
+                setColor(accentColor)
+            }
+            alpha = if (customPromptText.isNotBlank()) 1f else 0.5f
+            text = "Kirim"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                if (customPromptText.isNotBlank()) {
+                    onRunCustomPrompt(controller)
+                } else {
+                    onEditCustomPrompt()
+                }
+            }
+        }
+        promptBar.addView(tvPromptInput)
+        promptBar.addView(btnRunPrompt)
+        root.addView(promptBar)
+
+        // 5. Horizontal Scroll Quick-Action Chips (clean 1-row strip for maximum comfort)
+        val actionsScroll = android.widget.HorizontalScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32))
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val actionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        val actions = com.maoneart.ioskeyboard.ai.AiAssistantManager.Action.values().toList()
+        for ((idx, act) in actions.withIndex()) {
+            val chip = TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply {
+                    setMargins(if (idx == 0) 0 else dp(4), 0, if (idx == actions.lastIndex) 0 else dp(4), 0)
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(cardBg)
+                    setStroke(1, strokeColor)
+                }
+                setPadding(dp(12), 0, dp(12), 0)
+                text = act.label
+                setTextColor(textColor)
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                isClickable = true
+                setupInstantTouch(this) { onRunAction(act, controller) }
+            }
+            actionsRow.addView(chip)
+        }
+        actionsScroll.addView(actionsRow)
+        root.addView(actionsScroll)
 
         applyRow.addView(btnInsert)
         applyRow.addView(btnReplace)
         root.addView(applyRow)
+        onControllerReady(controller)
         return root
     }
 

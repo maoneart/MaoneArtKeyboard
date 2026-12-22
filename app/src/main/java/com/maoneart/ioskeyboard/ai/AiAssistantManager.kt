@@ -213,9 +213,31 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
         }
     }
 
-    suspend fun processText(inputText: String, action: Action): AiResult = withContext(Dispatchers.IO) {
-        val clean = inputText.trim()
-        if (clean.isEmpty()) {
+    suspend fun processText(inputText: String, action: Action): AiResult =
+        executePrompt(action.systemPrompt, inputText.trim(), requireInput = true)
+
+    suspend fun processCustomPrompt(userPrompt: String, contextText: String = ""): AiResult {
+        val cleanPrompt = userPrompt.trim()
+        if (cleanPrompt.isEmpty()) {
+            return AiResult(false, "Tulis perintah / prompt terlebih dahulu.")
+        }
+        val cleanCtx = contextText.trim()
+        val combinedUser = if (cleanCtx.isNotEmpty()) {
+            "Teks konteks:\n$cleanCtx\n\nPerintah: $cleanPrompt"
+        } else {
+            cleanPrompt
+        }
+        val system = "Kamu adalah asisten penulisan langsung di keyboard smartphone. Ikuti perintah pengguna dengan natural, tepat, dan ringkas. Balas HANYA dengan teks hasil akhir siap kirim (tanpa pembukaan basa-basi atau tanda kutip)."
+        return executePrompt(system, combinedUser, requireInput = false)
+    }
+
+    private suspend fun executePrompt(
+        systemPrompt: String,
+        userContent: String,
+        requireInput: Boolean
+    ): AiResult = withContext(Dispatchers.IO) {
+        val clean = userContent.trim()
+        if (requireInput && clean.isEmpty()) {
             return@withContext AiResult(false, "Ketik teks atau salin chat terlebih dahulu.")
         }
 
@@ -239,8 +261,8 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             if (provider.isAnthropicNative) {
                 val payload = JSONObject().apply {
                     put("model", model)
-                    put("max_tokens", 360)
-                    put("system", action.systemPrompt)
+                    put("max_tokens", 420)
+                    put("system", systemPrompt)
                     put("messages", JSONArray().put(JSONObject().apply {
                         put("role", "user")
                         put("content", clean)
@@ -275,7 +297,7 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
-                    put("content", action.systemPrompt)
+                    put("content", systemPrompt)
                 })
                 put(JSONObject().apply {
                     put("role", "user")
@@ -285,8 +307,8 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             val payload = JSONObject().apply {
                 put("model", model)
                 put("messages", messages)
-                put("temperature", 0.4)
-                put("max_tokens", 360)
+                put("temperature", 0.45)
+                put("max_tokens", 420)
             }
 
             val reqBuilder = Request.Builder()
