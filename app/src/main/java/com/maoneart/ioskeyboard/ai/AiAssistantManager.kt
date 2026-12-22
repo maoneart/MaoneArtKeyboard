@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -28,7 +29,7 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             displayName = "Google Gemini",
             defaultEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai",
             defaultModel = "gemini-2.5-flash",
-            keyHint = "AIzaSy...",
+            keyHint = "AQ.xxx / AIzaSy...",
             requiresKey = true
         ),
         CLAUDE(
@@ -50,10 +51,10 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
         ),
         ANTIGRAVITY(
             id = "antigravity",
-            displayName = "Antigravity (API / Gateway)",
+            displayName = "Antigravity (Google AQ. / 9Router)",
             defaultEndpoint = "http://127.0.0.1:20128/v1",
             defaultModel = "auto",
-            keyHint = "API Key Antigravity / 9Router",
+            keyHint = "AQ.xxx / key 9Router",
             requiresKey = false
         ),
         CUSTOM(
@@ -114,8 +115,115 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val cachedAutoModels = ConcurrentHashMap<String, String>()
+    private val googleRouteCache = ConcurrentHashMap<String, String>()
 
     companion object {
+        private const val VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
+        private const val AI_STUDIO_NATIVE_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val AI_STUDIO_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+        fun presetModelsFor(provider: Provider): List<Pair<String, String>> = when (provider) {
+            Provider.GEMINI -> listOf(
+                "gemini-2.5-flash" to "gemini-2.5-flash  •  Cepat & Stabil",
+                "gemini-2.5-flash-lite" to "gemini-2.5-flash-lite  •  Super Hemat",
+                "gemini-2.5-pro" to "gemini-2.5-pro  •  Pro / Analisis",
+                "gemini-2.0-flash" to "gemini-2.0-flash",
+                "gemini-3-flash-preview" to "gemini-3-flash-preview",
+                "gemini-3.1-pro-preview" to "gemini-3.1-pro-preview",
+                "gemini-3.5-flash" to "gemini-3.5-flash",
+                "gemini-3.6-flash" to "gemini-3.6-flash",
+                "gemini-4-hydrogen" to "gemini-4-hydrogen  •  Cepat",
+                "gemini-4-argon" to "gemini-4-argon",
+                "gemini-4-carbon" to "gemini-4-carbon  •  Flagship"
+            )
+            Provider.CLAUDE -> listOf(
+                "claude-3-5-haiku-latest" to "claude-3-5-haiku-latest  •  Cepat",
+                "claude-haiku-4-5" to "claude-haiku-4-5",
+                "claude-sonnet-4-20250514" to "claude-sonnet-4-20250514",
+                "claude-sonnet-4-6" to "claude-sonnet-4-6",
+                "claude-opus-4-20250514" to "claude-opus-4-20250514",
+                "claude-opus-4-6" to "claude-opus-4-6",
+                "claude-haiku-5-5" to "claude-haiku-5-5  •  Ringan",
+                "claude-sonnet-5-5" to "claude-sonnet-5-5",
+                "claude-sonnet-5-6" to "claude-sonnet-5-6  •  Workhorse",
+                "claude-opus-5-5" to "claude-opus-5-5",
+                "claude-opus-5-6" to "claude-opus-5-6",
+                "claude-fable-5-2" to "claude-fable-5-2  •  Flagship"
+            )
+            Provider.OPENAI -> listOf(
+                "gpt-4o-mini" to "gpt-4o-mini  •  Cepat & Hemat",
+                "gpt-4o" to "gpt-4o",
+                "gpt-4.1-mini" to "gpt-4.1-mini",
+                "gpt-4.1" to "gpt-4.1",
+                "o4-mini" to "o4-mini  •  Reasoning",
+                "o3-mini" to "o3-mini  •  Reasoning",
+                "gpt-5-mini" to "gpt-5-mini",
+                "gpt-5" to "gpt-5",
+                "gpt-5-codex" to "gpt-5-codex  •  Codex",
+                "gpt-6-luna" to "gpt-6-luna  •  Cepat",
+                "gpt-6.1-sol" to "gpt-6.1-sol  •  Default / Codex",
+                "gpt-6.3-astra" to "gpt-6.3-astra  •  Flagship"
+            )
+            Provider.ANTIGRAVITY -> listOf(
+                "auto" to "auto  •  Pilih Otomatis",
+                "MaoneArt" to "MaoneArt  •  Combo 9Router",
+                "gemini-2.5-flash" to "gemini-2.5-flash  •  Google AQ. / Vertex",
+                "gemini-2.5-pro" to "gemini-2.5-pro  •  Google AQ. / Vertex",
+                "gemini-2.0-flash" to "gemini-2.0-flash  •  Google AQ. / Vertex",
+                "ag/gemini-3.6-flash-high" to "ag/gemini-3.6-flash-high",
+                "ag/gemini-3.6-flash-medium" to "ag/gemini-3.6-flash-medium",
+                "ag/gemini-3.6-flash-low" to "ag/gemini-3.6-flash-low",
+                "ag/gemini-3.5-flash-high" to "ag/gemini-3.5-flash-high",
+                "ag/gemini-3.5-flash-low" to "ag/gemini-3.5-flash-low",
+                "ag/gemini-3-flash" to "ag/gemini-3-flash",
+                "ag/gemini-3-flash-agent" to "ag/gemini-3-flash-agent",
+                "ag/gemini-pro-agent" to "ag/gemini-pro-agent",
+                "ag/gemini-3.1-pro-low" to "ag/gemini-3.1-pro-low",
+                "ag/claude-sonnet-4-6" to "ag/claude-sonnet-4-6",
+                "ag/claude-opus-4-6-thinking" to "ag/claude-opus-4-6-thinking",
+                "ag/gpt-oss-120b-medium" to "ag/gpt-oss-120b-medium"
+            )
+            Provider.CUSTOM -> listOf(
+                "openai/gpt-4o-mini" to "openai/gpt-4o-mini",
+                "openai/gpt-4o" to "openai/gpt-4o",
+                "anthropic/claude-sonnet-4" to "anthropic/claude-sonnet-4",
+                "google/gemini-2.5-flash" to "google/gemini-2.5-flash",
+                "deepseek/deepseek-chat" to "deepseek/deepseek-chat",
+                "meta-llama/llama-3.3-70b-instruct" to "meta-llama/llama-3.3-70b-instruct"
+            )
+        }
+
+        fun isAqKey(apiKey: String): Boolean = apiKey.startsWith("AQ.")
+
+        fun isGoogleApiKey(apiKey: String): Boolean =
+            apiKey.startsWith("AQ.") || apiKey.startsWith("AIza")
+
+        fun isLocalGatewayUrl(url: String): Boolean {
+            val l = url.lowercase()
+            return l.isBlank() ||
+                l.contains("127.0.0.1:20128") ||
+                l.contains("localhost:20128")
+        }
+
+        fun normalizeGoogleModel(rawModel: String): String {
+            var m = rawModel.trim().removePrefix("models/").removePrefix("ag/")
+            if (m.isEmpty() ||
+                m.equals("auto", ignoreCase = true) ||
+                m.equals("MaoneArt", ignoreCase = true) ||
+                m.startsWith("claude", ignoreCase = true) ||
+                m.startsWith("gpt", ignoreCase = true) ||
+                m.equals("gemini-pro-agent", ignoreCase = true)
+            ) {
+                return "gemini-2.5-flash"
+            }
+            listOf("-high", "-medium", "-low", "-extra-low", "-agent").forEach { suffix ->
+                if (m.endsWith(suffix, ignoreCase = true)) {
+                    m = m.substring(0, m.length - suffix.length)
+                }
+            }
+            return m.ifEmpty { "gemini-2.5-flash" }
+        }
+
         fun sanitizeApiKey(raw: String): String {
             return raw
                 .replace("\u200B", "")
@@ -249,12 +357,296 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
         else -> "gpt-4o-mini"
     }
 
+    private fun shouldUseGoogleDirect(provider: Provider, baseUrl: String, apiKey: String): Boolean {
+        if (provider == Provider.GEMINI) return true
+        if (provider == Provider.ANTIGRAVITY && isGoogleApiKey(apiKey) && isLocalGatewayUrl(baseUrl)) {
+            return true
+        }
+        return false
+    }
+
+    private fun googleRoutesFor(apiKey: String, cacheKey: String): List<String> {
+        val base = if (isAqKey(apiKey)) {
+            listOf("vertex", "aistudio", "gemini_openai")
+        } else {
+            listOf("aistudio", "gemini_openai", "vertex")
+        }
+        val cached = googleRouteCache[cacheKey]
+        return if (cached != null && base.contains(cached)) {
+            listOf(cached) + base.filterNot { it == cached }
+        } else {
+            base
+        }
+    }
+
+    private fun googleRouteLabel(route: String): String = when (route) {
+        "vertex" -> "Vertex AI Express"
+        "aistudio" -> "Google AI Studio"
+        else -> "Gemini OpenAI-Compat"
+    }
+
+    private fun extractGoogleNativeText(body: String): String {
+        return try {
+            val root = JSONObject(body)
+            val parts = root.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val p = parts.optJSONObject(i) ?: continue
+                if (p.optBoolean("thought", false)) continue
+                val t = p.optString("text", "")
+                if (t.isNotEmpty()) sb.append(t)
+            }
+            sb.toString().trim()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private data class GoogleCallResult(
+        val ok: Boolean,
+        val code: Int,
+        val text: String,
+        val error: String,
+        val usedModel: String,
+        val route: String
+    )
+
+    private fun callGoogleRouteOnce(
+        route: String,
+        model: String,
+        apiKey: String,
+        systemPrompt: String?,
+        userContent: String,
+        maxTokens: Int
+    ): GoogleCallResult {
+        try {
+            if (route == "gemini_openai") {
+                val messages = JSONArray().apply {
+                    if (!systemPrompt.isNullOrBlank()) {
+                        put(JSONObject().apply {
+                            put("role", "system")
+                            put("content", systemPrompt)
+                        })
+                    }
+                    put(JSONObject().apply {
+                        put("role", "user")
+                        put("content", userContent)
+                    })
+                }
+                val payload = buildChatPayload(
+                    model = model,
+                    messages = messages,
+                    maxTokens = maxTokens,
+                    temperature = if (systemPrompt != null) 0.45 else null
+                )
+                val req = Request.Builder()
+                    .url("$AI_STUDIO_OPENAI_BASE/chat/completions")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $apiKey")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return GoogleCallResult(false, resp.code, "", extractErrorMessage(body), model, route)
+                    }
+                    val txt = try {
+                        JSONObject(body).optJSONArray("choices")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("message")
+                            ?.optString("content")
+                            ?.trim().orEmpty()
+                    } catch (_: Throwable) { "" }
+                    return GoogleCallResult(true, resp.code, txt, "", model, route)
+                }
+            }
+
+            // Native generateContent (Vertex AI Express OR Google AI Studio)
+            val url = if (route == "vertex") {
+                val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
+                "$VERTEX_EXPRESS_BASE/$model:generateContent?key=$encodedKey"
+            } else {
+                "$AI_STUDIO_NATIVE_BASE/$model:generateContent"
+            }
+            val payload = JSONObject().apply {
+                if (!systemPrompt.isNullOrBlank()) {
+                    put("systemInstruction", JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+                    })
+                }
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", userContent)))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("maxOutputTokens", maxTokens.coerceAtLeast(16))
+                    if (systemPrompt != null) put("temperature", 0.45)
+                })
+            }
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .header("Content-Type", "application/json")
+            if (route == "aistudio") {
+                reqBuilder.header("x-goog-api-key", apiKey)
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return GoogleCallResult(false, resp.code, "", extractErrorMessage(body), model, route)
+                }
+                val txt = extractGoogleNativeText(body)
+                return GoogleCallResult(true, resp.code, txt, "", model, route)
+            }
+        } catch (t: Throwable) {
+            // Never expose t.message (may contain URL with query key)
+            return GoogleCallResult(false, 0, "", t.javaClass.simpleName, model, route)
+        }
+    }
+
+    private fun callGoogleWithFallback(
+        provider: Provider,
+        rawModel: String,
+        apiKey: String,
+        systemPrompt: String?,
+        userContent: String,
+        maxTokens: Int
+    ): GoogleCallResult {
+        val routeKey = "${provider.id}|${apiKey.hashCode()}"
+        val routes = googleRoutesFor(apiKey, routeKey)
+        val primaryModel = normalizeGoogleModel(rawModel)
+        val modelsToTry = if (primaryModel != "gemini-2.5-flash") {
+            listOf(primaryModel, "gemini-2.5-flash")
+        } else {
+            listOf(primaryModel)
+        }
+
+        var lastFail: GoogleCallResult? = null
+        for (route in routes) {
+            for (m in modelsToTry) {
+                val res = callGoogleRouteOnce(route, m, apiKey, systemPrompt, userContent, maxTokens)
+                if (res.ok) {
+                    googleRouteCache[routeKey] = route
+                    return res
+                }
+                lastFail = res
+                // Only retry fallback model on 404 (model not found)
+                if (res.code != 404) break
+            }
+        }
+        googleRouteCache.remove(routeKey)
+        return lastFail ?: GoogleCallResult(false, 0, "", "Gagal menghubungi server Google.", primaryModel, routes.first())
+    }
+
+    suspend fun fetchModelsForPicker(providerOverride: Provider? = null): Triple<Boolean, List<String>, String> =
+        withContext(Dispatchers.IO) {
+            val provider = providerOverride ?: currentProvider()
+            val (baseUrl, _, apiKey) = resolveConfig(provider)
+            try {
+                if (provider.isAnthropicNative) {
+                    if (apiKey.isEmpty()) return@withContext Triple(false, emptyList(), "Isi API Key Claude terlebih dahulu.")
+                    val req = Request.Builder()
+                        .url("$baseUrl/models")
+                        .get()
+                        .header("x-api-key", apiKey)
+                        .header("anthropic-version", "2023-06-01")
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            return@withContext Triple(false, emptyList(), "HTTP ${resp.code}: ${extractErrorMessage(body).ifBlank { "Gagal memuat model Claude" }}")
+                        }
+                        val ids = mutableListOf<String>()
+                        val data = JSONObject(body).optJSONArray("data")
+                        if (data != null) {
+                            for (i in 0 until data.length()) {
+                                val id = data.optJSONObject(i)?.optString("id")?.trim().orEmpty()
+                                if (id.isNotEmpty()) ids.add(id)
+                            }
+                        }
+                        return@withContext Triple(ids.isNotEmpty(), ids, if (ids.isEmpty()) "Daftar model kosong." else "")
+                    }
+                }
+
+                if (shouldUseGoogleDirect(provider, baseUrl, apiKey) && apiKey.isNotEmpty()) {
+                    val req = Request.Builder()
+                        .url(AI_STUDIO_NATIVE_BASE)
+                        .get()
+                        .header("x-goog-api-key", apiKey)
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body?.string().orEmpty()
+                            val ids = mutableListOf<String>()
+                            val models = JSONObject(body).optJSONArray("models")
+                            if (models != null) {
+                                for (i in 0 until models.length()) {
+                                    val m = models.optJSONObject(i) ?: continue
+                                    val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                                    if (methods.isNotEmpty() && !methods.contains("generateContent")) continue
+                                    val id = m.optString("name").removePrefix("models/").trim()
+                                    if (id.isNotEmpty() && !isNonChatModel(id)) ids.add(id)
+                                }
+                            }
+                            if (ids.isNotEmpty()) return@withContext Triple(true, ids, "")
+                        }
+                    }
+                    // Vertex Express AQ. keys often don't expose listModels -> return curated Gemini list
+                    return@withContext Triple(
+                        true,
+                        presetModelsFor(Provider.GEMINI).map { it.first },
+                        ""
+                    )
+                }
+
+                val (code, ids, err) = fetchModels(baseUrl, apiKey, provider)
+                if (code in 200..299 && ids.isNotEmpty()) {
+                    Triple(true, ids.filterNot { isNonChatModel(it) }.ifEmpty { ids }, "")
+                } else {
+                    Triple(false, emptyList(), "HTTP $code: ${err.ifBlank { "Gagal memuat daftar model." }}")
+                }
+            } catch (t: Throwable) {
+                Triple(false, emptyList(), "Gagal memuat model (${t.javaClass.simpleName}).")
+            }
+        }
+
     suspend fun testConnection(providerOverride: Provider? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val provider = providerOverride ?: currentProvider()
         val (baseUrl, rawModel, apiKey) = resolveConfig(provider)
 
         if (provider.requiresKey && apiKey.isEmpty()) {
             return@withContext Pair(false, "API Key ${provider.displayName} masih kosong.")
+        }
+
+        // Smart direct routing for Google Gemini & Antigravity AQ./AIza keys
+        if (shouldUseGoogleDirect(provider, baseUrl, apiKey)) {
+            if (apiKey.isEmpty()) {
+                return@withContext Pair(false, "API Key ${provider.displayName} masih kosong.")
+            }
+            val gRes = callGoogleWithFallback(
+                provider = provider,
+                rawModel = rawModel,
+                apiKey = apiKey,
+                systemPrompt = null,
+                userContent = "OK",
+                maxTokens = 16
+            )
+            return@withContext if (gRes.ok) {
+                Pair(true, "Terhubung (${googleRouteLabel(gRes.route)} • ${gRes.usedModel})")
+            } else {
+                val hint = when {
+                    gRes.code == 401 || gRes.code == 403 ->
+                        gRes.error.ifBlank { "API Key Google (AQ./AIza) ditolak. Pastikan API Vertex AI / Gemini aktif di project." }
+                    gRes.code == 0 ->
+                        "Gagal menghubungi server Google (${gRes.error}). Cek koneksi internet."
+                    else ->
+                        gRes.error.ifBlank { "Gagal memverifikasi model ${gRes.usedModel}." }
+                }
+                Pair(false, if (gRes.code > 0) "HTTP ${gRes.code}: $hint" else hint)
+            }
         }
 
         try {
@@ -382,6 +774,39 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             )
         }
 
+        if (shouldUseGoogleDirect(provider, baseUrl, apiKey)) {
+            if (apiKey.isEmpty()) {
+                return@withContext AiResult(
+                    false,
+                    "API Key ${provider.displayName} belum diisi. Ketuk ikon ⚙ di kanan atas."
+                )
+            }
+            val gRes = callGoogleWithFallback(
+                provider = provider,
+                rawModel = rawModel,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                userContent = clean,
+                maxTokens = 480
+            )
+            if (!gRes.ok) {
+                val hint = if (gRes.code == 401 || gRes.code == 403) {
+                    "${gRes.error.ifBlank { "API Key tidak valid" }} — cek ulang API Key di Pengaturan (ikon ⚙)."
+                } else {
+                    gRes.error.ifBlank { "Gagal menghubungi Google (${googleRouteLabel(gRes.route)})." }
+                }
+                return@withContext AiResult(
+                    false,
+                    if (gRes.code > 0) "Gagal (${gRes.code}): $hint" else "Gagal: $hint"
+                )
+            }
+            return@withContext if (gRes.text.isNotEmpty()) {
+                AiResult(true, gRes.text.removeSurrounding("\"").trim(), gRes.usedModel)
+            } else {
+                AiResult(false, "AI mengembalikan respons kosong.")
+            }
+        }
+
         val cacheKey = "${provider.id}|$baseUrl"
         val model = if (rawModel.isEmpty() || rawModel.equals("auto", ignoreCase = true)) {
             discoverFirstModel(baseUrl, apiKey, provider, defaultFallbackModel(provider))
@@ -485,8 +910,13 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
     }
 
     private fun extractErrorMessage(body: String): String {
+        val trimmed = body.trim()
         return try {
-            val obj = JSONObject(body)
+            val obj = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed).optJSONObject(0) ?: return ""
+            } else {
+                JSONObject(trimmed)
+            }
             val err = obj.optJSONObject("error")
             err?.optString("message")?.takeIf { it.isNotBlank() }
                 ?: obj.optString("message").takeIf { it.isNotBlank() }

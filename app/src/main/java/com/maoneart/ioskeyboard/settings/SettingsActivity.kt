@@ -575,7 +575,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         updateRowVisuals()
 
-        val scroll = android.widget.ScrollView(this).apply {
+        val maxScrollH = (resources.displayMetrics.heightPixels * 0.50f).toInt()
+        val scroll = object : android.widget.ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val capped = View.MeasureSpec.makeMeasureSpec(maxScrollH, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2197,14 +2203,42 @@ class SettingsActivity : AppCompatActivity() {
         apiKeyRow.addView(etApiKey)
         apiKeyRow.addView(btnToggleKey)
 
-        val etModel = EditText(this).apply {
-            textSize = 13.5f
-            isSingleLine = true
-            setTextColor(Color.parseColor("#1C1C1E"))
-            setHintTextColor(Color.parseColor("#AEAEB2"))
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+        val tvKeyHintNote = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#6C6C70"))
+            setPadding(dp(2), dp(4), dp(2), 0)
+            visibility = View.GONE
         }
+
+        // Model Dropdown Row (iOS 18 Picker matching providerRow)
+        var selectedModel = prefs.getAiModelFor(selectedProvider.id, selectedProvider.defaultModel)
+        val modelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#F5F5F7"))
+                setStroke(1, Color.parseColor("#E5E5EA"))
+            }
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            isClickable = true
+        }
+        val tvModelValue = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            textSize = 13.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#007AFF"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        val ivModelChevron = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(13), dp(13))
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(Color.parseColor("#C7C7CC"))
+        }
+        modelRow.addView(tvModelValue)
+        modelRow.addView(ivModelChevron)
 
         val lblEndpoint = makeLabel("ENDPOINT URL")
         val etEndpoint = EditText(this).apply {
@@ -2218,7 +2252,7 @@ class SettingsActivity : AppCompatActivity() {
 
         fun saveCurrentFieldsToProvider(p: AiAssistantManager.Provider) {
             val cleanKey = AiAssistantManager.sanitizeApiKey(etApiKey.text.toString())
-            val cleanModel = etModel.text.toString().trim().ifBlank { p.defaultModel }
+            val cleanModel = selectedModel.trim().ifBlank { p.defaultModel }
             val cleanEndpoint = AiAssistantManager.normalizeBaseUrl(etEndpoint.text.toString(), p.defaultEndpoint)
             prefs.setAiApiKeyFor(p.id, cleanKey)
             prefs.setAiModelFor(p.id, cleanModel)
@@ -2233,13 +2267,101 @@ class SettingsActivity : AppCompatActivity() {
             tvProviderValue.text = p.displayName
             etApiKey.hint = p.keyHint
             etApiKey.setText(prefs.getAiApiKeyFor(p.id))
-            etModel.hint = p.defaultModel
-            etModel.setText(prefs.getAiModelFor(p.id, p.defaultModel))
+            selectedModel = prefs.getAiModelFor(p.id, p.defaultModel)
+            tvModelValue.text = selectedModel
             etEndpoint.hint = p.defaultEndpoint
             etEndpoint.setText(prefs.getAiEndpointFor(p.id, p.defaultEndpoint))
             val showEndpoint = (p == AiAssistantManager.Provider.ANTIGRAVITY || p == AiAssistantManager.Provider.CUSTOM)
             lblEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
             etEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
+            when (p) {
+                AiAssistantManager.Provider.ANTIGRAVITY -> {
+                    tvKeyHintNote.text = "Mendukung Google AQ.… / AIza… langsung (otomatis ke Vertex / AI Studio) atau key 9Router lokal."
+                    tvKeyHintNote.visibility = View.VISIBLE
+                }
+                AiAssistantManager.Provider.GEMINI -> {
+                    tvKeyHintNote.text = "Mendukung key Google AI Studio & Vertex AI (awalan AQ.… maupun AIza…)."
+                    tvKeyHintNote.visibility = View.VISIBLE
+                }
+                else -> tvKeyHintNote.visibility = View.GONE
+            }
+        }
+
+        fun showManualModelInputDialog() {
+            val mDialog = android.app.Dialog(this).apply {
+                requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                window?.setDimAmount(0.40f)
+            }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_modal)
+                setPadding(dp(18), dp(18), dp(18), dp(16))
+            }
+            card.addView(TextView(this).apply {
+                text = "Nama Model Manual"
+                textSize = 17f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor("#1C1C1E"))
+            })
+            card.addView(TextView(this).apply {
+                text = "Masukkan ID model sesuai dokumentasi ${selectedProvider.displayName}."
+                textSize = 12f
+                setTextColor(Color.parseColor("#8E8E93"))
+                setPadding(0, dp(3), 0, dp(10))
+            })
+            val etManual = EditText(this).apply {
+                setText(selectedModel)
+                hint = selectedProvider.defaultModel
+                textSize = 14f
+                isSingleLine = true
+                setTextColor(Color.parseColor("#1C1C1E"))
+                setHintTextColor(Color.parseColor("#AEAEB2"))
+                background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            card.addView(etManual)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                    setMargins(0, dp(14), 0, 0)
+                }
+            }
+            row.addView(TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(5), 0) }
+                text = "Batal"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#1C1C1E"))
+                gravity = android.view.Gravity.CENTER
+                background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_gray)
+                isClickable = true
+                setOnClickListener { mDialog.dismiss() }
+            })
+            row.addView(TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(5), 0, 0, 0) }
+                text = "Gunakan"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = android.view.Gravity.CENTER
+                background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_blue)
+                isClickable = true
+                setOnClickListener {
+                    val m = etManual.text.toString().trim()
+                    if (m.isNotEmpty()) {
+                        selectedModel = m
+                        tvModelValue.text = m
+                        prefs.setAiModelFor(selectedProvider.id, m)
+                        prefs.aiModelName = m
+                    }
+                    mDialog.dismiss()
+                }
+            })
+            card.addView(row)
+            mDialog.setContentView(card)
+            mDialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88f).toInt(), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+            try { mDialog.show() } catch (_: Throwable) {}
         }
 
         val tvStatus = TextView(this).apply {
@@ -2247,6 +2369,71 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.parseColor("#6C6C70"))
             setPadding(dp(2), dp(10), dp(2), dp(6))
+        }
+
+        modelRow.setOnClickListener {
+            saveCurrentFieldsToProvider(selectedProvider)
+            val presets = AiAssistantManager.presetModelsFor(selectedProvider).toMutableList()
+            if (selectedModel.isNotBlank() && presets.none { it.first.equals(selectedModel, ignoreCase = true) }) {
+                presets.add(0, selectedModel to "$selectedModel  •  Aktif")
+            }
+            val ids = presets.map { it.first }
+            val labels = presets.map { it.second } + listOf(
+                "↻ Muat daftar model dari API",
+                "✎ Ketik nama model manual..."
+            )
+            val activeIdx = ids.indexOfFirst { it.equals(selectedModel, ignoreCase = true) }
+            showIosOptionPickerDialog(
+                title = "Pilih Model AI",
+                subtitle = selectedProvider.displayName,
+                options = labels,
+                selectedIndex = activeIdx,
+                dismissOnSelect = true,
+                closeButtonText = "Batal"
+            ) { idx ->
+                when (idx) {
+                    in ids.indices -> {
+                        selectedModel = ids[idx]
+                        tvModelValue.text = selectedModel
+                        prefs.setAiModelFor(selectedProvider.id, selectedModel)
+                        prefs.aiModelName = selectedModel
+                        tvStatus.text = "Status: Belum dites"
+                        tvStatus.setTextColor(Color.parseColor("#6C6C70"))
+                    }
+                    ids.size -> {
+                        tvStatus.text = "Memuat daftar model dari ${selectedProvider.displayName}..."
+                        tvStatus.setTextColor(Color.parseColor("#6C6C70"))
+                        settingsScope.launch {
+                            val (ok, liveIds, err) = AiAssistantManager(prefs).fetchModelsForPicker(selectedProvider)
+                            if (isFinishing || isDestroyed || !dialog.isShowing) return@launch
+                            if (!ok || liveIds.isEmpty()) {
+                                tvStatus.text = "✕ ${err.ifBlank { "Gagal memuat daftar model." }}"
+                                tvStatus.setTextColor(Color.parseColor("#DC2626"))
+                                return@launch
+                            }
+                            tvStatus.text = "✓ ${liveIds.size} model dimuat"
+                            tvStatus.setTextColor(Color.parseColor("#16A34A"))
+                            val liveActive = liveIds.indexOfFirst { it.equals(selectedModel, ignoreCase = true) }
+                            showIosOptionPickerDialog(
+                                title = "Model dari Server",
+                                subtitle = "${selectedProvider.displayName} • ${liveIds.size} model",
+                                options = liveIds,
+                                selectedIndex = liveActive,
+                                dismissOnSelect = true,
+                                closeButtonText = "Batal"
+                            ) { lIdx ->
+                                selectedModel = liveIds[lIdx]
+                                tvModelValue.text = selectedModel
+                                prefs.setAiModelFor(selectedProvider.id, selectedModel)
+                                prefs.aiModelName = selectedModel
+                                tvStatus.text = "Status: Belum dites"
+                                tvStatus.setTextColor(Color.parseColor("#6C6C70"))
+                            }
+                        }
+                    }
+                    else -> showManualModelInputDialog()
+                }
+            }
         }
 
         providerRow.setOnClickListener {
@@ -2275,8 +2462,9 @@ class SettingsActivity : AppCompatActivity() {
         rootCard.addView(providerRow)
         rootCard.addView(makeLabel("API KEY"))
         rootCard.addView(apiKeyRow)
+        rootCard.addView(tvKeyHintNote)
         rootCard.addView(makeLabel("MODEL"))
-        rootCard.addView(etModel)
+        rootCard.addView(modelRow)
         rootCard.addView(lblEndpoint)
         rootCard.addView(etEndpoint)
 
