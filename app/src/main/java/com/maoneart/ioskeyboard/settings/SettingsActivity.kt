@@ -448,30 +448,190 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showSoundProfileDialog() {
+    private fun showIosOptionPickerDialog(
+        title: String,
+        subtitle: String? = null,
+        options: List<String>,
+        selectedIndex: Int,
+        dismissOnSelect: Boolean = true,
+        closeButtonText: String = if (dismissOnSelect) "Batal" else "Selesai",
+        onSelect: (Int) -> Unit
+    ) {
         if (isFinishing || isDestroyed) return
+        val dialog = android.app.Dialog(this).apply {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window?.setDimAmount(0.38f)
+        }
+
+        val rootCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_modal)
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        rootCard.addView(TextView(this).apply {
+            text = title
+            textSize = 17.5f
+            setTextColor(Color.parseColor("#1C1C1E"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setPadding(dp(2), 0, dp(2), if (subtitle.isNullOrBlank()) dp(12) else dp(3))
+        })
+
+        if (!subtitle.isNullOrBlank()) {
+            rootCard.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#8E8E93"))
+                setPadding(dp(2), 0, dp(2), dp(12))
+            })
+        }
+
+        val listWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#F5F5F7"))
+                setStroke(dp(1).coerceAtLeast(1), Color.parseColor("#E5E5EA"))
+            }
+        }
+
+        var currentIdx = selectedIndex
+        val rowRefs = mutableListOf<Triple<LinearLayout, TextView, TextView>>()
+
+        fun updateRowVisuals() {
+            for ((idx, triple) in rowRefs.withIndex()) {
+                val (row, labelTv, checkCircle) = triple
+                val isActive = (idx == currentIdx)
+                labelTv.setTextColor(Color.parseColor(if (isActive) "#007AFF" else "#1C1C1E"))
+                labelTv.typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium",
+                    if (isActive) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+                )
+                row.setBackgroundColor(if (isActive) Color.parseColor("#F0F7FF") else Color.TRANSPARENT)
+
+                checkCircle.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    if (isActive) {
+                        setColor(Color.parseColor("#007AFF"))
+                    } else {
+                        setColor(Color.TRANSPARENT)
+                        setStroke((1.6f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor("#C7C7CC"))
+                    }
+                }
+                checkCircle.text = if (isActive) "✓" else ""
+            }
+        }
+
+        for ((idx, optionText) in options.withIndex()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                isClickable = true
+                isFocusable = true
+            }
+
+            val labelTv = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(0, 0, dp(10), 0)
+                }
+                text = optionText
+                textSize = 15f
+            }
+
+            val checkCircle = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                gravity = android.view.Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+
+            row.addView(labelTv)
+            row.addView(checkCircle)
+            rowRefs.add(Triple(row, labelTv, checkCircle))
+
+            row.setOnClickListener {
+                currentIdx = idx
+                updateRowVisuals()
+                onSelect(idx)
+                if (dismissOnSelect) {
+                    dialog.dismiss()
+                }
+            }
+            listWrapper.addView(row)
+
+            if (idx < options.lastIndex) {
+                listWrapper.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (0.6f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+                    ).apply { setMargins(dp(14), 0, 0, 0) }
+                    setBackgroundColor(Color.parseColor("#E5E5EA"))
+                })
+            }
+        }
+        updateRowVisuals()
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(listWrapper)
+        }
+        rootCard.addView(scroll)
+
+        val btnClose = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { setMargins(0, dp(14), 0, 0) }
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_gray)
+            text = closeButtonText
+            setTextColor(Color.parseColor("#007AFF"))
+            textSize = 15f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        }
+        rootCard.addView(btnClose)
+
+        dialog.setContentView(rootCard)
+        val dialogWidth = (resources.displayMetrics.widthPixels * 0.90f).toInt()
+        dialog.window?.setLayout(dialogWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        try {
+            dialog.show()
+        } catch (_: Throwable) {}
+    }
+
+    private fun showSoundProfileDialog() {
         val profiles = arrayOf("ios", "samsung", "system", "mechanical", "soft")
-        val options = arrayOf(
+        val options = listOf(
             "iOS Tock (Default Apple)",
             "Samsung One UI (Crisp Pop)",
-            "Suara Sistem HP (Bawaan Android/Samsung)",
+            "Suara Sistem HP (Bawaan Android)",
             "Mechanical Click (Tactile Switch)",
             "Soft Thock (Lembut & Halus)"
         )
         val currentSelection = profiles.indexOf(prefs.soundProfile).let { if (it >= 0) it else 0 }
 
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Pilih Gaya Suara Ketikan")
-                .setSingleChoiceItems(options, currentSelection) { _, which ->
-                    val chosen = profiles[which]
-                    prefs.soundProfile = chosen
-                    updateSoundProfileLabel()
-                    audioPreview.previewSoundProfile(chosen)
-                }
-                .setPositiveButton("Selesai", null)
-                .show()
-        } catch (_: Throwable) {}
+        showIosOptionPickerDialog(
+            title = "Gaya Suara Ketikan",
+            subtitle = "Ketuk untuk mencoba pratinjau suara secara langsung.",
+            options = options,
+            selectedIndex = currentSelection,
+            dismissOnSelect = false,
+            closeButtonText = "Selesai"
+        ) { which ->
+            val chosen = profiles[which]
+            prefs.soundProfile = chosen
+            updateSoundProfileLabel()
+            audioPreview.previewSoundProfile(chosen)
+        }
     }
 
     private fun updateSoundVolumeLabel() {
@@ -500,15 +660,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showThemeDialog() {
-        if (isFinishing || isDestroyed) return
-        val options = arrayOf(
+        val options = listOf(
             "Otomatis (Ikuti Sistem)",
             "iOS Light (Terang)",
             "iOS Dark (Gelap)",
-            "Woody (Sony Xperia Edition) 🪵",
-            "One Piece (Bajak Laut) 🏴‍☠️",
-            "Avengers: Doomsday 🛡️",
-            "Foto Kustom (Pilih dari Galeri) 🖼️"
+            "Woody (Sony Xperia Edition)",
+            "One Piece (Bajak Laut)",
+            "Avengers: Doomsday",
+            "Foto Kustom (Pilih dari Galeri)"
         )
         val currentSelection = when (prefs.themeMode) {
             "light" -> 1
@@ -520,59 +679,56 @@ class SettingsActivity : AppCompatActivity() {
             else -> 0
         }
 
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Pilih Tema Keyboard")
-                .setSingleChoiceItems(options, currentSelection) { dialog, which ->
-                    if (which == 6) {
-                        dialog.dismiss()
-                        if (CustomThemeManager.hasCustomPhoto(this)) {
-                            prefs.themeMode = "photo"
-                            updateThemeLabel()
-                            Toast.makeText(this, "Tema Foto Kustom diaktifkan", Toast.LENGTH_SHORT).show()
-                        } else {
-                            showCustomPhotoThemeDialog()
-                        }
-                        return@setSingleChoiceItems
-                    }
-                    prefs.themeMode = when (which) {
-                        1 -> "light"
-                        2 -> "dark"
-                        3 -> "woody"
-                        4 -> "onepiece"
-                        5 -> "avengers"
-                        else -> "auto"
-                    }
+        showIosOptionPickerDialog(
+            title = "Tema Tampilan",
+            subtitle = "Pilih gaya visual keyboard yang aktif.",
+            options = options,
+            selectedIndex = currentSelection,
+            dismissOnSelect = true,
+            closeButtonText = "Batal"
+        ) { which ->
+            if (which == 6) {
+                if (CustomThemeManager.hasCustomPhoto(this)) {
+                    prefs.themeMode = "photo"
                     updateThemeLabel()
-                    dialog.dismiss()
-                    Toast.makeText(this, "Tema berhasil diperbarui", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Tema Foto Kustom diaktifkan", Toast.LENGTH_SHORT).show()
+                } else {
+                    showCustomPhotoThemeDialog()
                 }
-                .setNegativeButton("Batal", null)
-                .show()
-        } catch (_: Throwable) {}
+                return@showIosOptionPickerDialog
+            }
+            prefs.themeMode = when (which) {
+                1 -> "light"
+                2 -> "dark"
+                3 -> "woody"
+                4 -> "onepiece"
+                5 -> "avengers"
+                else -> "auto"
+            }
+            updateThemeLabel()
+            Toast.makeText(this, "Tema berhasil diperbarui", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showLanguageDialog() {
-        if (isFinishing || isDestroyed) return
-        val options = arrayOf("Bahasa Indonesia", "English")
+        val options = listOf("Bahasa Indonesia", "English")
         val currentSelection = if (prefs.activeLanguage == "en") 1 else 0
 
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Pilih Bahasa Utama")
-                .setSingleChoiceItems(options, currentSelection) { dialog, which ->
-                    prefs.activeLanguage = if (which == 1) "en" else "id"
-                    updateLanguageLabel()
-                    dialog.dismiss()
-                }
-                .setNegativeButton("Batal", null)
-                .show()
-        } catch (_: Throwable) {}
+        showIosOptionPickerDialog(
+            title = "Bahasa Utama",
+            subtitle = "Digunakan untuk kamus koreksi & prediksi kata.",
+            options = options,
+            selectedIndex = currentSelection,
+            dismissOnSelect = true,
+            closeButtonText = "Batal"
+        ) { which ->
+            prefs.activeLanguage = if (which == 1) "en" else "id"
+            updateLanguageLabel()
+        }
     }
 
     private fun showTranslatePairDialog() {
-        if (isFinishing || isDestroyed) return
-        val pairs = arrayOf(
+        val pairs = listOf(
             "Indonesia ➔ English" to Pair("id", "en"),
             "English ➔ Indonesia" to Pair("en", "id"),
             "Indonesia ➔ Arab (العربية)" to Pair("id", "ar"),
@@ -580,20 +736,22 @@ class SettingsActivity : AppCompatActivity() {
             "Indonesia ➔ Korea (한국어)" to Pair("id", "ko"),
             "Indonesia ➔ Mandarin (中文)" to Pair("id", "zh")
         )
-        val names = pairs.map { it.first }.toTypedArray()
+        val curPair = Pair(prefs.translateSourceLang.lowercase(), prefs.translateTargetLang.lowercase())
+        val currentSelection = pairs.indexOfFirst { it.second == curPair }.let { if (it >= 0) it else -1 }
 
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Arah Bahasa Terjemahan")
-                .setItems(names) { _, which ->
-                    val selected = pairs[which].second
-                    prefs.translateSourceLang = selected.first
-                    prefs.translateTargetLang = selected.second
-                    updateTranslatePairLabel()
-                }
-                .setNegativeButton("Batal", null)
-                .show()
-        } catch (_: Throwable) {}
+        showIosOptionPickerDialog(
+            title = "Arah Terjemahan",
+            subtitle = "Pasangan bahasa default saat panel terjemahan dibuka.",
+            options = pairs.map { it.first },
+            selectedIndex = currentSelection,
+            dismissOnSelect = true,
+            closeButtonText = "Batal"
+        ) { which ->
+            val selected = pairs[which].second
+            prefs.translateSourceLang = selected.first
+            prefs.translateTargetLang = selected.second
+            updateTranslatePairLabel()
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -635,19 +793,19 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         val tvBadge = TextView(this).apply {
-            text = "⚡ PINTASAN TEKS"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#FF9500"))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
+            text = "PINTASAN TEKS"
+            textSize = 11f
+            setTextColor(Color.parseColor("#8E8E93"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.06f
         }
         titleCol.addView(tvBadge)
 
         val tvTitle = TextView(this).apply {
             text = "Penggantian Teks"
-            textSize = 19.5f
-            setTextColor(Color.BLACK)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 19f
+            setTextColor(Color.parseColor("#1C1C1E"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
         titleCol.addView(tvTitle)
         headerRow.addView(titleCol)
@@ -660,9 +818,9 @@ class SettingsActivity : AppCompatActivity() {
             )
             background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_blue)
             setPadding(dp(14), 0, dp(14), 0)
-            text = "➕ Tambah"
+            text = "+ Tambah"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 13.5f
             gravity = android.view.Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             isClickable = true
@@ -675,14 +833,14 @@ class SettingsActivity : AppCompatActivity() {
         rootCard.addView(headerRow)
 
         val tvSubtitle = TextView(this).apply {
-            text = "Ketik singkatan untuk diganti frasa lengkap secara otomatis saat menekan spasi."
-            textSize = 12f
+            text = "Ketik singkatan lalu spasi untuk menggantinya dengan frasa lengkap."
+            textSize = 12.5f
             setTextColor(Color.parseColor("#8E8E93"))
             setPadding(0, dp(4), 0, dp(12))
         }
         rootCard.addView(tvSubtitle)
 
-        // 2. iOS Cupertino Search Bar
+        // 2. iOS Cupertino Search Bar (vector magnifier icon, zero emoji!)
         val searchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -694,9 +852,12 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(dp(12), 0, dp(12), 0)
         }
 
-        val ivSearch = TextView(this).apply {
-            text = "🔍 "
-            textSize = 13f
+        val ivSearch = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+            setImageResource(R.drawable.ic_search_white)
+            setColorFilter(Color.parseColor("#8E8E93"))
         }
         searchBar.addView(ivSearch)
 
@@ -705,18 +866,22 @@ class SettingsActivity : AppCompatActivity() {
             background = null
             hint = "Cari singkatan atau frasa..."
             setHintTextColor(Color.parseColor("#8E8E93"))
-            setTextColor(Color.BLACK)
-            textSize = 13.5f
+            setTextColor(Color.parseColor("#1C1C1E"))
+            textSize = 14f
             setSingleLine(true)
         }
         searchBar.addView(etSearch)
         rootCard.addView(searchBar)
 
-        // 3. Scrollable List Container (Cupertino Inset Group)
+        // 3. Single Clean Inset-Grouped White Card with Hairline Dividers (No double nested borders!)
         val outerListCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#F5F5F7"))
+                setStroke(1, Color.parseColor("#E5E5EA"))
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -757,49 +922,51 @@ class SettingsActivity : AppCompatActivity() {
                     gravity = android.view.Gravity.CENTER
                     setPadding(0, dp(32), 0, dp(32))
                 }
-                val emptyIcon = TextView(this@SettingsActivity).apply {
-                    text = "⚡"
-                    textSize = 30f
-                    gravity = android.view.Gravity.CENTER
+                val emptyIcon = ImageView(this@SettingsActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    }
+                    setImageResource(R.drawable.ic_sf_shortcut)
+                    setColorFilter(Color.parseColor("#C7C7CC"))
                 }
                 emptyLayout.addView(emptyIcon)
 
                 val emptyTitle = TextView(this@SettingsActivity).apply {
                     text = if (query.isBlank()) "Belum Ada Pintasan" else "Pintasan Tidak Ditemukan"
                     textSize = 15f
-                    setTextColor(Color.BLACK)
+                    setTextColor(Color.parseColor("#1C1C1E"))
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     gravity = android.view.Gravity.CENTER
-                    setPadding(0, dp(6), 0, dp(2))
+                    setPadding(0, dp(8), 0, dp(3))
                 }
                 emptyLayout.addView(emptyTitle)
 
                 val emptyDesc = TextView(this@SettingsActivity).apply {
                     text = if (query.isBlank()) {
-                        "Ketik singkatan seperti 'otw' untuk memicu 'On the way'."
+                        "Ketuk + Tambah untuk membuat singkatan seperti 'otw' → 'On the way'."
                     } else {
-                        "Tidak ada singkatan yang cocok dengan kata '$query'."
+                        "Tidak ada singkatan yang cocok dengan '$query'."
                     }
-                    textSize = 12f
+                    textSize = 12.5f
                     setTextColor(Color.parseColor("#8E8E93"))
                     gravity = android.view.Gravity.CENTER
+                    setPadding(dp(16), 0, dp(16), 0)
                 }
                 emptyLayout.addView(emptyDesc)
                 listContainer.addView(emptyLayout)
             } else {
-                for (entry in filtered) {
+                for ((idx, entry) in filtered.withIndex()) {
                     val sKey = entry.key
                     val sPhrase = entry.value
 
                     val row = LinearLayout(this@SettingsActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = android.view.Gravity.CENTER_VERTICAL
-                        background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        setPadding(dp(14), dp(12), dp(12), dp(12))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { setMargins(0, 0, 0, dp(4)) }
+                        )
                         isClickable = true
                         setOnClickListener {
                             dialog.dismiss()
@@ -807,36 +974,43 @@ class SettingsActivity : AppCompatActivity() {
                         }
                     }
 
-                    // Shortcut Badge Chip
-                    val badge = TextView(this@SettingsActivity).apply {
-                        text = sKey
-                        textSize = 13f
-                        setTextColor(Color.parseColor("#007AFF"))
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.badge_bg_shortcut)
-                        setPadding(dp(8), dp(3), dp(8), dp(3))
-                    }
-                    row.addView(badge)
-
-                    // Phrase Text
+                    // Phrase on Left (Apple iOS Settings order: Phrase -> Shortcut!)
                     val tvPhrase = TextView(this@SettingsActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f).apply {
-                            setMargins(dp(10), 0, dp(8), 0)
+                            setMargins(0, 0, dp(10), 0)
                         }
                         text = sPhrase
-                        textSize = 14f
-                        setTextColor(Color.BLACK)
+                        textSize = 14.5f
+                        setTextColor(Color.parseColor("#1C1C1E"))
                         maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                     }
                     row.addView(tvPhrase)
 
-                    // Quick Delete Action Button
+                    // Shortcut Pill Badge on Right
+                    val badge = TextView(this@SettingsActivity).apply {
+                        text = sKey
+                        textSize = 12.5f
+                        setTextColor(Color.parseColor("#007AFF"))
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.badge_bg_shortcut)
+                        setPadding(dp(9), dp(3), dp(9), dp(3))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { setMargins(0, 0, dp(8), 0) }
+                    }
+                    row.addView(badge)
+
+                    // Compact Circular Delete Button
                     val btnQuickDel = TextView(this@SettingsActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-                        background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_red_subtle)
+                        layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(Color.parseColor("#1AFF3B30"))
+                        }
                         text = "✕"
-                        textSize = 12f
+                        textSize = 11f
                         setTextColor(Color.parseColor("#FF3B30"))
                         typeface = android.graphics.Typeface.DEFAULT_BOLD
                         gravity = android.view.Gravity.CENTER
@@ -849,6 +1023,16 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     row.addView(btnQuickDel)
                     listContainer.addView(row)
+
+                    if (idx < filtered.lastIndex) {
+                        listContainer.addView(View(this@SettingsActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                (0.6f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+                            ).apply { setMargins(dp(14), 0, 0, 0) }
+                            setBackgroundColor(Color.parseColor("#E5E5EA"))
+                        })
+                    }
                 }
             }
         }
@@ -1499,21 +1683,21 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showOneHandedModeDialog() {
-        if (isFinishing || isDestroyed) return
         val values = arrayOf("off", "right", "left")
-        val labels = arrayOf("Nonaktif (Lebar Penuh)", "Tangan Kanan (Geser Kanan)", "Tangan Kiri (Geser Kiri)")
+        val labels = listOf("Nonaktif (Lebar Penuh)", "Tangan Kanan (Geser Kanan)", "Tangan Kiri (Geser Kiri)")
         val curIdx = values.indexOf(prefs.oneHandedMode).let { if (it >= 0) it else 0 }
-        try {
-            AlertDialog.Builder(this)
-                .setTitle("Mode Satu Tangan")
-                .setSingleChoiceItems(labels, curIdx) { dialog, which ->
-                    prefs.oneHandedMode = values[which]
-                    updateOneHandedLabel()
-                    dialog.dismiss()
-                }
-                .setNegativeButton("Batal", null)
-                .show()
-        } catch (_: Throwable) {}
+
+        showIosOptionPickerDialog(
+            title = "Mode Satu Tangan",
+            subtitle = "Sesuaikan posisi keyboard agar nyaman dijangkau satu jempol.",
+            options = labels,
+            selectedIndex = curIdx,
+            dismissOnSelect = true,
+            closeButtonText = "Batal"
+        ) { which ->
+            prefs.oneHandedMode = values[which]
+            updateOneHandedLabel()
+        }
     }
 
     private fun showQuickSnippetsDialog() {
