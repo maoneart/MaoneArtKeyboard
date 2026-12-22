@@ -5267,7 +5267,7 @@ class KeyboardLayout(private val context: Context) {
         return root
     }
 
-    // --- 7. AI WRITING ASSISTANT PANEL (via 9Router Local AI Gateway) ---
+    // --- 7. AI WRITING ASSISTANT PANEL (Multi-Provider API Key: Gemini, Claude, OpenAI/Codex, Antigravity) ---
     class AiPanelController(
         val tvStatus: TextView,
         val tvPreview: TextView,
@@ -5357,7 +5357,7 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(dp(8), 0, dp(6), 0)
             }
-            text = if (initialContextPreview.isNotBlank()) "9Router Siap" else "Ketik/salin teks dulu"
+            text = if (initialContextPreview.isNotBlank()) "AI Siap" else "Ketik/salin teks dulu"
             setTextColor(subColor)
             textSize = 11f
             maxLines = 1

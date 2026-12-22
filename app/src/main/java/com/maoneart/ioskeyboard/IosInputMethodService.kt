@@ -2095,7 +2095,7 @@ class IosInputMethodService : InputMethodService() {
             return
         }
         aiJob?.cancel()
-        controller.updateState("Memproses ${action.label}...", "Menghubungi 9Router...", false)
+        controller.updateState("Memproses ${action.label}...", "Menghubungi ${aiAssistantManager.currentProvider().displayName}...", false)
         aiJob = serviceScope.launch {
             val res = aiAssistantManager.processText(source, action)
             if (currentMode != Mode.AI_ASSISTANT) return@launch

@@ -123,18 +123,52 @@ class KeyboardPreferences(context: Context) {
         get() = prefs.getInt("custom_photo_darkness", 28).coerceIn(0, 75)
         set(value) = prefs.edit().putInt("custom_photo_darkness", value.coerceIn(0, 75)).apply()
 
-    // AI Writing Assistant (9Router / OpenAI-compatible Gateway)
+    // AI Writing Assistant (Multi-Provider API Key: Gemini, Claude, OpenAI/Codex, Antigravity, Custom)
+    var aiProvider: String
+        get() = prefs.getString("ai_provider", "openai") ?: "openai"
+        set(value) = prefs.edit().putString("ai_provider", value.trim().lowercase()).apply()
+
     var aiEndpointUrl: String
-        get() = prefs.getString("ai_endpoint_url", "http://127.0.0.1:20128/v1") ?: "http://127.0.0.1:20128/v1"
+        get() = prefs.getString("ai_endpoint_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
         set(value) = prefs.edit().putString("ai_endpoint_url", value.trim()).apply()
 
     var aiModelName: String
-        get() = prefs.getString("ai_model_name", "auto") ?: "auto"
+        get() = prefs.getString("ai_model_name", "gpt-4o-mini") ?: "gpt-4o-mini"
         set(value) = prefs.edit().putString("ai_model_name", value.trim()).apply()
 
     var aiApiKey: String
         get() = prefs.getString("ai_api_key", "") ?: ""
         set(value) = prefs.edit().putString("ai_api_key", value.trim()).apply()
+
+    fun getAiApiKeyFor(providerId: String): String {
+        val specific = prefs.getString("ai_key_${providerId.lowercase()}", null)
+        if (!specific.isNullOrEmpty()) return specific
+        return if (providerId.equals(aiProvider, ignoreCase = true)) aiApiKey else ""
+    }
+
+    fun setAiApiKeyFor(providerId: String, key: String) {
+        val clean = key.trim()
+        prefs.edit().putString("ai_key_${providerId.lowercase()}", clean).apply()
+        if (providerId.equals(aiProvider, ignoreCase = true)) {
+            aiApiKey = clean
+        }
+    }
+
+    fun getAiModelFor(providerId: String, defaultModel: String): String {
+        return prefs.getString("ai_model_${providerId.lowercase()}", null)?.takeIf { it.isNotBlank() } ?: defaultModel
+    }
+
+    fun setAiModelFor(providerId: String, model: String) {
+        prefs.edit().putString("ai_model_${providerId.lowercase()}", model.trim()).apply()
+    }
+
+    fun getAiEndpointFor(providerId: String, defaultUrl: String): String {
+        return prefs.getString("ai_endpoint_${providerId.lowercase()}", null)?.takeIf { it.isNotBlank() } ?: defaultUrl
+    }
+
+    fun setAiEndpointFor(providerId: String, url: String) {
+        prefs.edit().putString("ai_endpoint_${providerId.lowercase()}", url.trim()).apply()
+    }
 
     // Kaomoji & Aesthetic Symbols Recent Favorites
     var kaomojiFavoritesJson: String

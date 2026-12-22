@@ -2095,11 +2095,14 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showAiSettingsDialog() {
         if (isFinishing || isDestroyed) return
-        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        val providers = AiAssistantManager.Provider.values().toList()
+        var selectedProvider = AiAssistantManager.Provider.fromId(prefs.aiProvider)
 
-        val dialog = android.app.Dialog(this)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val dialog = android.app.Dialog(this).apply {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window?.setDimAmount(0.40f)
+        }
 
         val rootCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2108,94 +2111,186 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         rootCard.addView(TextView(this).apply {
-            text = "✨ AI Writing Assistant"
-            textSize = 17f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#111827"))
+            text = "AI Writing Assistant"
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#1C1C1E"))
         })
         rootCard.addView(TextView(this).apply {
-            text = "Terhubung ke 9Router lokal di Termux atau endpoint OpenAI-compatible lain. Tahan tombol Translate di keyboard untuk membuka AI Tulis."
+            text = "Pilih provider AI lalu masukkan API Key. Tahan tombol Translate di keyboard untuk membuka AI Tulis."
             textSize = 12f
-            setTextColor(Color.parseColor("#6B7280"))
-            setPadding(0, dp(3), 0, dp(10))
+            setTextColor(Color.parseColor("#8E8E93"))
+            setPadding(0, dp(3), 0, dp(12))
         })
 
         fun makeLabel(textStr: String) = TextView(this).apply {
             text = textStr
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#6B7280"))
-            setPadding(dp(2), dp(4), 0, dp(2))
+            textSize = 11f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.04f
+            setTextColor(Color.parseColor("#6C6C70"))
+            setPadding(dp(2), dp(8), 0, dp(3))
         }
 
-        val etEndpoint = EditText(this).apply {
-            setText(prefs.aiEndpointUrl)
-            hint = "http://127.0.0.1:20128/v1"
-            textSize = 13.5f
-            isSingleLine = true
-            setTextColor(Color.BLACK)
-            setHintTextColor(Color.parseColor("#9CA3AF"))
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+        // Provider Picker Row (opens clean white iOS 18 option picker with blue checkmark!)
+        val providerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#F5F5F7"))
+                setStroke(1, Color.parseColor("#E5E5EA"))
+            }
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            isClickable = true
         }
-        val etModel = EditText(this).apply {
-            setText(prefs.aiModelName)
-            hint = "auto (pilih model cepat otomatis)"
-            textSize = 13.5f
-            isSingleLine = true
-            setTextColor(Color.BLACK)
-            setHintTextColor(Color.parseColor("#9CA3AF"))
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+        val tvProviderValue = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            textSize = 14.5f
+            setTextColor(Color.parseColor("#007AFF"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
+        val ivChevron = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(13), dp(13))
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(Color.parseColor("#C7C7CC"))
+        }
+        providerRow.addView(tvProviderValue)
+        providerRow.addView(ivChevron)
+
+        val apiKeyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(2), dp(10), dp(2))
+        }
+        var showKey = false
         val etApiKey = EditText(this).apply {
-            setText(prefs.aiApiKey)
-            hint = "Opsional (kosongkan untuk 9Router lokal)"
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            background = null
             textSize = 13.5f
             isSingleLine = true
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.BLACK)
-            setHintTextColor(Color.parseColor("#9CA3AF"))
+            setTextColor(Color.parseColor("#1C1C1E"))
+            setHintTextColor(Color.parseColor("#AEAEB2"))
+            setPadding(0, dp(9), dp(8), dp(9))
+        }
+        val btnToggleKey = TextView(this).apply {
+            text = "Lihat"
+            textSize = 12f
+            setTextColor(Color.parseColor("#007AFF"))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(6), dp(6), dp(4), dp(6))
+            isClickable = true
+            setOnClickListener {
+                showKey = !showKey
+                etApiKey.inputType = if (showKey) {
+                    android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                } else {
+                    android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+                etApiKey.setSelection(etApiKey.text?.length ?: 0)
+                text = if (showKey) "Tutup" else "Lihat"
+            }
+        }
+        apiKeyRow.addView(etApiKey)
+        apiKeyRow.addView(btnToggleKey)
+
+        val etModel = EditText(this).apply {
+            textSize = 13.5f
+            isSingleLine = true
+            setTextColor(Color.parseColor("#1C1C1E"))
+            setHintTextColor(Color.parseColor("#AEAEB2"))
             background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
             setPadding(dp(12), dp(9), dp(12), dp(9))
         }
 
-        rootCard.addView(makeLabel("ENDPOINT URL"))
-        rootCard.addView(etEndpoint)
-        rootCard.addView(makeLabel("MODEL (default: auto)"))
+        val lblEndpoint = makeLabel("ENDPOINT URL")
+        val etEndpoint = EditText(this).apply {
+            textSize = 13f
+            isSingleLine = true
+            setTextColor(Color.parseColor("#1C1C1E"))
+            setHintTextColor(Color.parseColor("#AEAEB2"))
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+
+        fun saveCurrentFieldsToProvider(p: AiAssistantManager.Provider) {
+            prefs.setAiApiKeyFor(p.id, etApiKey.text.toString())
+            prefs.setAiModelFor(p.id, etModel.text.toString().ifBlank { p.defaultModel })
+            prefs.setAiEndpointFor(p.id, etEndpoint.text.toString().ifBlank { p.defaultEndpoint })
+            prefs.aiProvider = p.id
+            prefs.aiApiKey = etApiKey.text.toString().trim()
+            prefs.aiModelName = etModel.text.toString().ifBlank { p.defaultModel }
+            prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { p.defaultEndpoint }
+        }
+
+        fun bindProviderFields(p: AiAssistantManager.Provider) {
+            tvProviderValue.text = p.displayName
+            etApiKey.hint = p.keyHint
+            etApiKey.setText(prefs.getAiApiKeyFor(p.id))
+            etModel.hint = p.defaultModel
+            etModel.setText(prefs.getAiModelFor(p.id, p.defaultModel))
+            etEndpoint.hint = p.defaultEndpoint
+            etEndpoint.setText(prefs.getAiEndpointFor(p.id, p.defaultEndpoint))
+            val showEndpoint = (p == AiAssistantManager.Provider.ANTIGRAVITY || p == AiAssistantManager.Provider.CUSTOM)
+            lblEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
+            etEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
+        }
+
+        providerRow.setOnClickListener {
+            saveCurrentFieldsToProvider(selectedProvider)
+            showIosOptionPickerDialog(
+                title = "Pilih Provider AI",
+                subtitle = "API Key disimpan terpisah untuk masing-masing provider.",
+                options = providers.map { it.displayName },
+                selectedIndex = providers.indexOf(selectedProvider).coerceAtLeast(0),
+                dismissOnSelect = true,
+                closeButtonText = "Batal"
+            ) { idx ->
+                selectedProvider = providers[idx]
+                prefs.aiProvider = selectedProvider.id
+                bindProviderFields(selectedProvider)
+            }
+        }
+
+        rootCard.addView(makeLabel("PROVIDER AI"))
+        rootCard.addView(providerRow)
+        rootCard.addView(makeLabel("API KEY"))
+        rootCard.addView(apiKeyRow)
+        rootCard.addView(makeLabel("MODEL"))
         rootCard.addView(etModel)
-        rootCard.addView(makeLabel("API KEY (opsional)"))
-        rootCard.addView(etApiKey)
+        rootCard.addView(lblEndpoint)
+        rootCard.addView(etEndpoint)
 
         val tvStatus = TextView(this).apply {
             text = "Status: Belum dites"
             textSize = 12f
-            setTextColor(Color.parseColor("#6B7280"))
-            setPadding(dp(2), dp(8), dp(2), dp(6))
+            setTextColor(Color.parseColor("#6C6C70"))
+            setPadding(dp(2), dp(10), dp(2), dp(6))
         }
         rootCard.addView(tvStatus)
 
         val btnTest = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
                 setMargins(0, 0, 0, dp(10))
             }
-            text = "🔌 Tes Koneksi Gateway"
-            textSize = 13f
+            text = "Tes Koneksi & API Key"
+            textSize = 13.5f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.ios_blue))
+            setTextColor(Color.parseColor("#007AFF"))
             gravity = android.view.Gravity.CENTER
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.card_bg_ios_inner)
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.badge_bg_shortcut)
             isClickable = true
             setOnClickListener {
-                prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { "http://127.0.0.1:20128/v1" }
-                prefs.aiModelName = etModel.text.toString().ifBlank { "auto" }
-                prefs.aiApiKey = etApiKey.text.toString()
-                tvStatus.text = "Menghubungi gateway..."
-                tvStatus.setTextColor(Color.parseColor("#6B7280"))
+                saveCurrentFieldsToProvider(selectedProvider)
+                tvStatus.text = "Menghubungi ${selectedProvider.displayName}..."
+                tvStatus.setTextColor(Color.parseColor("#6C6C70"))
                 settingsScope.launch {
-                    val (ok, msg) = AiAssistantManager(prefs).testConnection()
+                    val (ok, msg) = AiAssistantManager(prefs).testConnection(selectedProvider)
                     if (!isFinishing && !isDestroyed && dialog.isShowing) {
-                        tvStatus.text = if (ok) "✅ $msg" else "⚠️ $msg"
+                        tvStatus.text = if (ok) "✓ $msg" else "✕ $msg"
                         tvStatus.setTextColor(Color.parseColor(if (ok) "#16A34A" else "#DC2626"))
                     }
                 }
@@ -2213,9 +2308,9 @@ class SettingsActivity : AppCompatActivity() {
             text = "Tutup"
             textSize = 14f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(Color.parseColor("#1C1C1E"))
             gravity = android.view.Gravity.CENTER
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.key_bg_special_light)
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_gray)
             isClickable = true
             setOnClickListener { dialog.dismiss() }
         })
@@ -2226,18 +2321,17 @@ class SettingsActivity : AppCompatActivity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = android.view.Gravity.CENTER
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_apple_action)
+            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.btn_bg_pill_blue)
             isClickable = true
             setOnClickListener {
-                prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { "http://127.0.0.1:20128/v1" }
-                prefs.aiModelName = etModel.text.toString().ifBlank { "auto" }
-                prefs.aiApiKey = etApiKey.text.toString()
-                Toast.makeText(this@SettingsActivity, "Pengaturan AI tersimpan!", Toast.LENGTH_SHORT).show()
+                saveCurrentFieldsToProvider(selectedProvider)
+                Toast.makeText(this@SettingsActivity, "Pengaturan ${selectedProvider.displayName} tersimpan", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
         })
         rootCard.addView(btnRow)
 
+        bindProviderFields(selectedProvider)
         dialog.setContentView(rootCard)
         val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(dialogWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
