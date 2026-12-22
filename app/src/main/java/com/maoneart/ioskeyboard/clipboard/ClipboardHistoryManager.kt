@@ -306,6 +306,7 @@ class ClipboardHistoryManager(private val context: Context) {
                         freshClipTimeMs = now
                         mainHandler.post { onNewClipCopied?.invoke(extracted) }
                     }
+                    Unit
                 } else {
                     val newItem = ClipboardItem(text = extracted, timestamp = now)
                     val firstUnpinned = items.indexOfFirst { !it.isPinned }
