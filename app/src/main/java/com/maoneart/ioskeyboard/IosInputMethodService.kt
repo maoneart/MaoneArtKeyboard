@@ -1007,7 +1007,12 @@ class IosInputMethodService : InputMethodService() {
             }
 
             if (isAvengers) {
-                keyboardRoot?.setBackgroundResource(R.drawable.theme_avengers_bg)
+                val rawBg = ContextCompat.getDrawable(this, R.drawable.avengers_bg)
+                keyboardRoot?.background = if (rawBg != null) {
+                    com.maoneart.ioskeyboard.theme.CenterCropDrawable(rawBg, verticalBias = 0.25f)
+                } else {
+                    ContextCompat.getDrawable(this, R.drawable.theme_avengers_bg)
+                }
                 keyboardRoot?.minimumHeight = 0
                 topToolbar?.setBackgroundColor(Color.parseColor("#CC0A1410"))
                 translatePanel?.setBackgroundColor(Color.parseColor("#E60D1A14"))

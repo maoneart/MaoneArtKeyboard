@@ -818,7 +818,7 @@ class KeyboardLayout(private val context: Context) {
             }
         }
         val spaceKeyBg = when {
-            isAvengers -> R.drawable.key_bg_avengers_space
+            isAvengers -> R.drawable.key_bg_avengers_space_slim
             isOnePiece -> R.drawable.key_bg_onepiece_space
             else -> keyBg
         }
@@ -826,6 +826,11 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(spaceKeyBg, isSpecial = false)
+            if (isAvengers) {
+                ContextCompat.getDrawable(context, R.drawable.ic_avengers_space_logo)?.let { logo ->
+                    foreground = com.maoneart.ioskeyboard.theme.FitCenterDrawable(logo, insetPx = dp(6))
+                }
+            }
             text = langLabel
             setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
             textSize = if (isOnePiece) 14.5f else 14f
@@ -1532,7 +1537,7 @@ class KeyboardLayout(private val context: Context) {
             }
         }
         val symSpaceKeyBg = when {
-            isAvengers -> R.drawable.key_bg_avengers_space
+            isAvengers -> R.drawable.key_bg_avengers_space_slim
             isOnePiece -> R.drawable.key_bg_onepiece_space
             else -> keyBg
         }
@@ -1541,6 +1546,11 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spaceWeight)
                 .apply { setMargins(dp(2), 0, dp(2), 0) }
             background = resolveKeyBg(symSpaceKeyBg, isSpecial = false)
+            if (isAvengers) {
+                ContextCompat.getDrawable(context, R.drawable.ic_avengers_space_logo)?.let { logo ->
+                    foreground = com.maoneart.ioskeyboard.theme.FitCenterDrawable(logo, insetPx = dp(6))
+                }
+            }
             text = symSpaceLabel
             setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else secondaryTextColor)
             textSize = if (isOnePiece) 14.5f else 14f
@@ -3369,8 +3379,9 @@ class KeyboardLayout(private val context: Context) {
             isTrackpadActive = false
             isSpaceTrackpadActive = false
             isSelectingText = false
+            view.foreground?.alpha = 255
             view.text = defaultText
-            view.setTextColor(if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#98989D") else Color.parseColor("#8E8E93"))
+            view.setTextColor(if (isAvengers) Color.parseColor("#9FDDB1") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#98989D") else Color.parseColor("#8E8E93"))
             view.setTypeface(view.typeface, android.graphics.Typeface.NORMAL)
             restoreLetterKeyText()
             onTrackpadStateChanged?.invoke(false)
@@ -3381,6 +3392,7 @@ class KeyboardLayout(private val context: Context) {
             isTrackpadActive = true
             isSpaceTrackpadActive = true
             isSelectingText = false
+            view.foreground?.alpha = 0
             view.text = "│   geser kursor   │"
             view.setTextColor(if (isOnePiece) Color.parseColor("#FFD54F") else if (isWoody) Color.parseColor("#FFA726") else ContextCompat.getColor(context, R.color.ios_blue))
             view.setTypeface(view.typeface, android.graphics.Typeface.BOLD)
