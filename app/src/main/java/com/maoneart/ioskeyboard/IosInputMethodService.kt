@@ -1350,7 +1350,37 @@ class IosInputMethodService : InputMethodService() {
         prefs.saveAppShortcuts(current)
     }
 
-    // Render movable iOS cursor ('│') in Translate Input Box and auto-scroll to follow cursor
+    /**
+     * Ultra-slim 1.8dp iOS-style vertical cursor span with ZERO side-bearing gap
+     * (replaces wide Unicode '│' glyph U+2502 that caused a wide gap next to text).
+     */
+    private class SlimCursorSpan(
+        private val color: Int,
+        private val widthPx: Float,
+        private val extraGapPx: Float = 0f
+    ) : android.text.style.ReplacementSpan() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+        }
+        override fun getSize(
+            p: android.graphics.Paint, text: CharSequence?, start: Int, end: Int,
+            fm: android.graphics.Paint.FontMetricsInt?
+        ): Int = (widthPx + extraGapPx).toInt().coerceAtLeast(2)
+
+        override fun draw(
+            canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int,
+            x: Float, top: Int, y: Int, bottom: Int, p: android.graphics.Paint
+        ) {
+            val fm = p.fontMetrics
+            val barTop = y + fm.ascent * 0.88f
+            val barBottom = y + fm.descent * 0.90f
+            val rect = android.graphics.RectF(x, barTop, x + widthPx, barBottom)
+            val r = widthPx * 0.5f
+            canvas.drawRoundRect(rect, r, r, paint)
+        }
+    }
+
+    // Render sleek hugging iOS cursor bar in Translate / AI Prompt Input Box and auto-scroll
     private fun updateTranslateInputBoxVisual() {
         try {
             val box = tvTranslateInputBox ?: return
@@ -1359,20 +1389,28 @@ class IosInputMethodService : InputMethodService() {
             val isDark = isDarkMode()
             val isWoody = (prefs.themeMode == "woody")
             val isOnePiece = (prefs.themeMode == "onepiece")
+            val isAvengers = (prefs.themeMode == "avengers")
             val textColor = when {
+                isAvengers -> Color.parseColor("#C9FFD9")
                 isOnePiece || isWoody -> Color.parseColor("#FFF3E0")
                 isDark -> Color.WHITE
-                else -> Color.BLACK
+                else -> Color.parseColor("#1C1C1E")
             }
-            val cursorColor = if (isOnePiece) Color.parseColor("#FFE082") else Color.parseColor("#007AFF")
+            val cursorColor = when {
+                isAvengers -> Color.parseColor("#2ECC71")
+                isOnePiece -> Color.parseColor("#FFE082")
+                else -> Color.parseColor("#007AFF")
+            }
+            val density = resources.displayMetrics.density
+            val cursorWidth = 1.9f * density
             box.setTextColor(textColor)
 
             if (translatePanelBuffer.isEmpty()) {
-                val ssb = SpannableStringBuilder("│ Ketik kalimat di sini...")
-                ssb.setSpan(ForegroundColorSpan(cursorColor), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                ssb.setSpan(StyleSpan(Typeface.BOLD), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                val hintColor = if (isDark || isOnePiece || isWoody) Color.parseColor("#A08C7D") else Color.parseColor("#AEAEB2")
-                ssb.setSpan(ForegroundColorSpan(hintColor), 2, ssb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val hintStr = if (isAiPromptPanelMode) "Ketik perintah AI..." else "Ketik kalimat di sini..."
+                val ssb = SpannableStringBuilder("|").append(hintStr)
+                ssb.setSpan(SlimCursorSpan(cursorColor, cursorWidth, extraGapPx = 2.0f * density), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val hintColor = if (isAvengers) Color.parseColor("#7AB894") else if (isDark || isOnePiece || isWoody) Color.parseColor("#8E8E93") else Color.parseColor("#AEAEB2")
+                ssb.setSpan(ForegroundColorSpan(hintColor), 1, ssb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 box.text = ssb
                 scrollTranslateInput?.scrollTo(0, 0)
                 return
@@ -1380,13 +1418,11 @@ class IosInputMethodService : InputMethodService() {
 
             val pos = translateCursorPosition.coerceIn(0, translatePanelBuffer.length)
             val ssb = SpannableStringBuilder(translatePanelBuffer)
-            // Explicitly set text color on the whole buffer so characters NEVER fail contrast
             ssb.setSpan(ForegroundColorSpan(textColor), 0, ssb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 
-            // Insert cursor with theme-appropriate accent color
-            ssb.insert(pos, "│")
-            ssb.setSpan(ForegroundColorSpan(cursorColor), pos, pos + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            ssb.setSpan(StyleSpan(Typeface.BOLD), pos, pos + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            // Insert ultra-slim cursor hugging adjacent characters with zero hollow gap
+            ssb.insert(pos, "|")
+            ssb.setSpan(SlimCursorSpan(cursorColor, cursorWidth, extraGapPx = 1.0f * density), pos, pos + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             box.text = ssb
             scrollTranslateBoxToCursor()
         } catch (_: Throwable) {}
