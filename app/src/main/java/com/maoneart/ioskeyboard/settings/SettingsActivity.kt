@@ -2242,6 +2242,13 @@ class SettingsActivity : AppCompatActivity() {
             etEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
         }
 
+        val tvStatus = TextView(this).apply {
+            text = "Status: Belum dites"
+            textSize = 12f
+            setTextColor(Color.parseColor("#6C6C70"))
+            setPadding(dp(2), dp(10), dp(2), dp(6))
+        }
+
         providerRow.setOnClickListener {
             saveCurrentFieldsToProvider(selectedProvider)
             showIosOptionPickerDialog(
@@ -2273,12 +2280,6 @@ class SettingsActivity : AppCompatActivity() {
         rootCard.addView(lblEndpoint)
         rootCard.addView(etEndpoint)
 
-        val tvStatus = TextView(this).apply {
-            text = "Status: Belum dites"
-            textSize = 12f
-            setTextColor(Color.parseColor("#6C6C70"))
-            setPadding(dp(2), dp(10), dp(2), dp(6))
-        }
         rootCard.addView(tvStatus)
 
         val btnTest = TextView(this).apply {
