@@ -1282,6 +1282,7 @@ class IosInputMethodService : InputMethodService() {
                 switchMode(Mode.QWERTY)
             }
         } else {
+            isAiPromptPanelMode = false
             if (currentMode != Mode.QWERTY) {
                 switchMode(Mode.QWERTY)
             }
@@ -1691,6 +1692,19 @@ class IosInputMethodService : InputMethodService() {
                 scrollTranslateInput?.scrollTo(0, 0)
                 tvTranslateInputBox?.text = ""
             }
+            // Always sync toolbar Translate icon tint immediately (fixes icon stuck blue after closing!)
+            val isDark = isDarkMode()
+            val iconTint = when (prefs.themeMode) {
+                "avengers" -> Color.parseColor("#BFF5CE")
+                "onepiece" -> Color.parseColor("#FFE082")
+                "woody" -> Color.parseColor("#E8D5B5")
+                "photo" -> Color.WHITE
+                else -> if (isDark) Color.WHITE else Color.BLACK
+            }
+            val isTranslateActive = isTranslatePanelOpen || (currentMode == Mode.AI_ASSISTANT)
+            rootView?.findViewById<ImageButton>(R.id.btnQuickTranslate)?.setColorFilter(
+                if (isTranslateActive) ContextCompat.getColor(this, R.color.ios_blue) else iconTint
+            )
         } catch (_: Throwable) {}
     }
 
