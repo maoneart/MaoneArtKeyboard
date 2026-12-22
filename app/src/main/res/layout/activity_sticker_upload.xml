@@ -5,19 +5,23 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="#F2F2F7"
-    android:padding="16dp">
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="18dp">
 
-    <!-- iOS Navigation Bar -->
+    <!-- iOS 18 Navigation Bar -->
     <RelativeLayout
         android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:layout_marginBottom="12dp">
+        android:layout_height="46dp"
+        android:layout_marginBottom="10dp">
 
         <TextView
             android:id="@+id/btnCancel"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:gravity="center_vertical"
+            android:paddingEnd="12dp"
             android:text="Batal"
             android:textColor="@color/ios_blue"
             android:textSize="16sp" />
@@ -27,104 +31,234 @@
             android:layout_height="match_parent"
             android:layout_centerInParent="true"
             android:gravity="center"
-            android:text="Buat Stiker WhatsApp"
-            android:textColor="#000000"
+            android:text="Stiker WhatsApp"
+            android:textColor="#1C1C1E"
             android:textSize="17sp"
+            android:fontFamily="sans-serif-medium"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTopSave"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_alignParentEnd="true"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:text="Simpan"
+            android:textColor="@color/ios_blue"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:alpha="0.35" />
     </RelativeLayout>
 
-    <!-- Instruction Card -->
+    <!-- Main Preview Card (tap to pick image!) -->
+    <FrameLayout
+        android:id="@+id/cardPreviewStage"
+        android:layout_width="match_parent"
+        android:layout_height="230dp"
+        android:background="@drawable/card_bg_ios"
+        android:padding="12dp"
+        android:layout_marginBottom="10dp"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/card_bg_ios_inner">
+
+            <ImageView
+                android:id="@+id/ivPreview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:padding="14dp"
+                android:contentDescription="Sticker Preview" />
+
+            <LinearLayout
+                android:id="@+id/layoutPlaceholder"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:background="@drawable/ios_icon_bg_pink">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_sf_sticker"
+                        app:tint="#FFFFFF"
+                        android:contentDescription="Sticker Icon" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Ketuk untuk memilih gambar"
+                    android:textColor="#1C1C1E"
+                    android:textSize="14.5sp"
+                    android:fontFamily="sans-serif-medium" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="PNG, JPG, atau WebP dari galeri"
+                    android:textColor="#8E8E93"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </FrameLayout>
+    </FrameLayout>
+
+    <!-- Compact Spec Pills Row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:background="@drawable/card_bg_ios"
-        android:padding="16dp"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/badge_bg_shortcut"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="512 × 512 px"
+            android:textColor="#007AFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:layout_marginEnd="6dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/badge_bg_shortcut"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="Format WebP"
+            android:textColor="#007AFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:layout_marginEnd="6dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/badge_bg_shortcut"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="Alpha Transparan"
+            android:textColor="#007AFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Symmetrical 2-Column Action Buttons (Pilih Foto | Simpan Stiker) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:orientation="horizontal"
         android:layout_marginBottom="16dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Unggah Gambar PNG / JPG"
-            android:textSize="16sp"
+            android:id="@+id/btnPickImage"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/btn_bg_pill_gray"
+            android:gravity="center"
+            android:text="Pilih Gambar"
+            android:textColor="#007AFF"
+            android:textSize="14.5sp"
             android:textStyle="bold"
-            android:textColor="#000000" />
+            android:clickable="true"
+            android:focusable="true" />
+
+        <TextView
+            android:id="@+id/btnSaveSticker"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/btn_bg_pill_blue"
+            android:gravity="center"
+            android:text="Simpan Stiker"
+            android:textColor="#FFFFFF"
+            android:textSize="14.5sp"
+            android:textStyle="bold"
+            android:alpha="0.4"
+            android:clickable="true"
+            android:focusable="true" />
+    </LinearLayout>
+
+    <!-- Saved Stickers Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginBottom="6dp">
+
+        <TextView
+            android:id="@+id/tvCollectionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="KOLEKSI STIKER"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.03"
+            android:textColor="#6C6C70" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Pilih gambar dari galeri Anda. Gambar akan otomatis di-convert menjadi format WebP 512x512 transparan standar stiker WhatsApp."
-            android:textSize="13sp"
+            android:text="Ketuk tahan untuk hapus"
+            android:textSize="11.5sp"
             android:textColor="#8E8E93" />
     </LinearLayout>
 
-    <!-- Preview Box -->
+    <!-- Saved Stickers Grid Card -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:background="@drawable/card_bg_ios"
-        android:layout_marginBottom="16dp">
+        android:padding="8dp">
 
-        <ImageView
-            android:id="@+id/ivPreview"
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvSavedStickers"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:scaleType="fitCenter"
-            android:padding="16dp"
-            android:contentDescription="Sticker Preview" />
+            android:clipToPadding="false"
+            android:overScrollMode="never" />
 
-        <LinearLayout
-            android:id="@+id/layoutPlaceholder"
+        <TextView
+            android:id="@+id/tvEmptyCollection"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:gravity="center"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🖼️"
-                android:textSize="48sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Belum ada gambar dipilih"
-                android:textColor="#8E8E93"
-                android:textSize="14sp" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- Action Buttons -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnPickImage"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:background="@drawable/btn_apple_action"
-            android:text="📁 Pilih Gambar dari Galeri"
-            android:textColor="#FFFFFF"
-            android:textSize="15.5sp"
-            android:textStyle="bold" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnSaveSticker"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/btn_apple_action_green"
-            android:text="✓ Simpan Jadi Stiker WebP"
-            android:textColor="#FFFFFF"
-            android:textSize="15.5sp"
-            android:textStyle="bold"
+            android:text="Belum ada stiker tersimpan.\nTambahkan gambar pertamamu di atas."
+            android:textColor="#8E8E93"
+            android:textSize="13sp"
             android:visibility="gone" />
-    </LinearLayout>
+    </FrameLayout>
 </LinearLayout>

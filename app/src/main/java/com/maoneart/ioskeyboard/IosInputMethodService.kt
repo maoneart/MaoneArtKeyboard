@@ -3646,6 +3646,7 @@ class IosInputMethodService : InputMethodService() {
             audioHaptic.triggerHapticFeedback()
             val intent = Intent(this, com.maoneart.ioskeyboard.sticker.StickerUploadActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                putExtra("auto_open_picker", true)
             }
             startActivity(intent)
         } catch (_: Throwable) {}

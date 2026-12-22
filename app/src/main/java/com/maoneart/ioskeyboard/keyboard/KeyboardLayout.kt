@@ -2271,87 +2271,156 @@ class KeyboardLayout(private val context: Context) {
                 contentContainer.addView(scroll)
                 applySlideTransition(scroll, direction)
             } else if (selectedCategory == "STICKERS") {
-                // Render WhatsApp Stickers Grid
+                // Authentic iOS 18 Sticker Grid (120 FPS RecyclerView + LRU async thumb decode + "+" tile first!)
                 val stickerManager = com.maoneart.ioskeyboard.sticker.StickerManager(context)
                 val stickers = stickerManager.getStickers()
 
-                val scroll = ScrollView(context).apply {
+                val wrapper = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT
                     )
+                    setPadding(dp(8), dp(4), dp(8), dp(2))
                 }
 
-                val layout = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }
-
-                // Add Sticker Action Button Card
-                val btnUploadCard = LinearLayout(context).apply {
+                // Compact iOS Header Strip
+                val headerStrip = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
+                    gravity = Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(44)
-                    ).apply { setMargins(0, 0, 0, dp(10)) }
-                    background = ContextCompat.getDrawable(context, if (isDark) R.drawable.key_bg_special_dark else R.drawable.key_bg_special_light)
-                    isClickable = true
-                    isFocusable = false
-                    setOnClickListener { onAddStickerAction() }
+                        dp(22)
+                    ).apply { setMargins(dp(4), 0, dp(4), dp(4)) }
+                }
+                headerStrip.addView(TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = if (stickers.isEmpty()) "Stiker WhatsApp" else "Stiker • ${stickers.size}"
+                    setTextColor(if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#6C6C70"))
+                    textSize = 11.5f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                })
+                headerStrip.addView(TextView(context).apply {
+                    text = if (stickers.isEmpty()) "Ketuk + untuk tambah" else "Tahan untuk hapus"
+                    setTextColor(Color.parseColor("#8E8E93"))
+                    textSize = 10.5f
+                })
+                wrapper.addView(headerStrip)
+
+                val cols = if (isLandscape) 6 else 4
+                val thumbSize = dp(68)
+                val recycler = androidx.recyclerview.widget.RecyclerView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f
+                    )
+                    layoutManager = androidx.recyclerview.widget.GridLayoutManager(context, cols)
+                    setItemViewCacheSize(24)
+                    overScrollMode = View.OVER_SCROLL_NEVER
                 }
 
-                val tvUploadText = TextView(context).apply {
-                    text = "➕ Upload Gambar (PNG/JPG) Jadi Stiker WebP"
-                    setTextColor(ContextCompat.getColor(context, R.color.ios_blue))
-                    textSize = 13.5f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                }
-                btnUploadCard.addView(tvUploadText)
-                layout.addView(btnUploadCard)
+                recycler.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+                    override fun getItemCount(): Int = stickers.size + 1 // Slot 0 = "+" Add Tile
 
-                if (stickers.isEmpty()) {
-                    val tvEmpty = TextView(context).apply {
-                        text = "Belum ada stiker tersimpan.\nKetuk tombol di atas untuk memilih foto PNG/JPG dari galeri dan otomatis dijadikan stiker WhatsApp!"
-                        setTextColor(Color.GRAY)
-                        textSize = 13f
-                        gravity = Gravity.CENTER
-                        setPadding(dp(16), dp(30), dp(16), dp(30))
-                    }
-                    layout.addView(tvEmpty)
-                } else {
-                    var row = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(75))
-                            .apply { setMargins(0, dp(3), 0, dp(3)) }
-                    }
-                    var count = 0
-
-                    for (stickerFile in stickers) {
+                    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): androidx.recyclerview.widget.RecyclerView.ViewHolder {
                         val itemFrame = FrameLayout(context).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f)
-                                .apply { setMargins(dp(3), 0, dp(3), 0) }
-                            background = ContextCompat.getDrawable(context, if (isDark) R.drawable.key_bg_ios_dark else R.drawable.key_bg_ios_light)
-                            setPadding(dp(4), dp(4), dp(4), dp(4))
+                            layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(74)
+                            ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
                             isClickable = true
                             isFocusable = false
+                        }
+                        val ivSticker = android.widget.ImageView(context).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            ).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) }
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        }
+                        val addGroup = LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                            val plusCircle = TextView(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                                background = GradientDrawable().apply {
+                                    shape = GradientDrawable.OVAL
+                                    setColor(Color.parseColor("#007AFF"))
+                                }
+                                text = "+"
+                                setTextColor(Color.WHITE)
+                                textSize = 18f
+                                typeface = Typeface.DEFAULT_BOLD
+                                gravity = Gravity.CENTER
+                                includeFontPadding = false
+                            }
+                            val label = TextView(context).apply {
+                                text = "Tambah"
+                                setTextColor(Color.parseColor("#007AFF"))
+                                textSize = 10.5f
+                                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                                setPadding(0, dp(3), 0, 0)
+                            }
+                            addView(plusCircle)
+                            addView(label)
+                        }
+                        itemFrame.addView(ivSticker)
+                        itemFrame.addView(addGroup)
+                        return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(itemFrame) {}
+                    }
 
-                            setOnClickListener { v ->
+                    override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {
+                        val itemFrame = holder.itemView as FrameLayout
+                        val ivSticker = itemFrame.getChildAt(0) as android.widget.ImageView
+                        val addGroup = itemFrame.getChildAt(1) as LinearLayout
+
+                        if (position == 0) {
+                            ivSticker.visibility = View.GONE
+                            ivSticker.tag = null
+                            addGroup.visibility = View.VISIBLE
+                            itemFrame.background = GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = dp(14).toFloat()
+                                setColor(if (isDark) Color.parseColor("#26007AFF") else Color.parseColor("#14007AFF"))
+                                setStroke(dp(1), Color.parseColor("#66007AFF"))
+                            }
+                            itemFrame.setOnLongClickListener(null)
+                            itemFrame.setOnClickListener {
+                                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                onAddStickerAction()
+                            }
+                        } else {
+                            val stickerFile = stickers[position - 1]
+                            addGroup.visibility = View.GONE
+                            ivSticker.visibility = View.VISIBLE
+                            itemFrame.background = GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = dp(14).toFloat()
+                                setColor(if (isDark) Color.parseColor("#2C2C2E") else Color.parseColor("#F5F5F7"))
+                                setStroke(1, if (isDark) Color.parseColor("#26FFFFFF") else Color.parseColor("#E5E5EA"))
+                            }
+                            loadClipboardThumbAsync(ivSticker, stickerFile.absolutePath, thumbSize, thumbSize)
+
+                            itemFrame.setOnClickListener { v ->
                                 v.animate().cancel()
                                 v.animate()
-                                    .scaleX(1.22f)
-                                    .scaleY(1.22f)
-                                    .setDuration(100L)
-                                    .setInterpolator(OvershootInterpolator(2.5f))
+                                    .scaleX(1.18f)
+                                    .scaleY(1.18f)
+                                    .setDuration(95L)
+                                    .setInterpolator(OvershootInterpolator(2.4f))
                                     .withEndAction {
-                                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
+                                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(110L).start()
                                     }
                                     .start()
                                 onStickerAction(stickerFile)
                             }
-
-                            setOnLongClickListener {
-                                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            itemFrame.setOnLongClickListener {
+                                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                                 showDeleteStickerModal(stickerFile) {
                                     stickerManager.deleteSticker(stickerFile)
                                     renderContent("STICKERS")
@@ -2359,47 +2428,12 @@ class KeyboardLayout(private val context: Context) {
                                 true
                             }
                         }
-
-                        val ivSticker = android.widget.ImageView(context).apply {
-                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                            try {
-                                val bmp = android.graphics.BitmapFactory.decodeFile(stickerFile.absolutePath)
-                                setImageBitmap(bmp)
-                            } catch (_: Throwable) {}
-                        }
-                        itemFrame.addView(ivSticker)
-                        row.addView(itemFrame)
-                        count++
-
-                        if (count == 4) {
-                            layout.addView(row)
-                            row = LinearLayout(context).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(75))
-                                    .apply { setMargins(0, dp(3), 0, dp(3)) }
-                            }
-                            count = 0
-                        }
-                    }
-
-                    if (count > 0) {
-                        // Fill remaining spaces in row
-                        while (count < 4) {
-                            val spacer = View(context).apply {
-                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f)
-                                    .apply { setMargins(dp(3), 0, dp(3), 0) }
-                            }
-                            row.addView(spacer)
-                            count++
-                        }
-                        layout.addView(row)
                     }
                 }
 
-                scroll.addView(layout)
-                contentContainer.addView(scroll)
-                applySlideTransition(scroll, direction)
+                wrapper.addView(recycler)
+                contentContainer.addView(wrapper)
+                applySlideTransition(wrapper, direction)
             } else {
                 // Render Emojis for selected category using 120 FPS Hardware-Recycled Grid (Butter-smooth transitions)
                 val emojiList = if (selectedCategory.startsWith("FILTER:")) {
