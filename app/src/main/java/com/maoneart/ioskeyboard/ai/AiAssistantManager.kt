@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class AiAssistantManager(private val prefs: KeyboardPreferences) {
@@ -52,7 +53,7 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             displayName = "Antigravity (API / Gateway)",
             defaultEndpoint = "http://127.0.0.1:20128/v1",
             defaultModel = "auto",
-            keyHint = "API Key Antigravity / kosongkan untuk lokal",
+            keyHint = "API Key Antigravity / 9Router",
             requiresKey = false
         ),
         CUSTOM(
@@ -112,52 +113,145 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    @Volatile private var cachedAutoModel: String? = null
+    private val cachedAutoModels = ConcurrentHashMap<String, String>()
+
+    companion object {
+        fun sanitizeApiKey(raw: String): String {
+            return raw
+                .replace("\u200B", "")
+                .replace("\uFEFF", "")
+                .trim()
+                .replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+"), "")
+        }
+
+        fun normalizeBaseUrl(raw: String, fallback: String): String {
+            var url = raw
+                .replace("\u200B", "")
+                .replace("\uFEFF", "")
+                .trim()
+                .trimEnd('/')
+            if (url.isEmpty()) return fallback.trimEnd('/')
+            listOf("/chat/completions", "/messages", "/models").forEach { suffix ->
+                if (url.endsWith(suffix, ignoreCase = true)) {
+                    url = url.substring(0, url.length - suffix.length).trimEnd('/')
+                }
+            }
+            return url.ifEmpty { fallback.trimEnd('/') }
+        }
+
+        fun isReasoningModel(model: String): Boolean {
+            val l = model.lowercase()
+            return l.startsWith("o1") ||
+                l.startsWith("o3") ||
+                l.startsWith("o4") ||
+                l.contains("gpt-5") ||
+                l.contains("codex")
+        }
+    }
 
     fun currentProvider(): Provider = Provider.fromId(prefs.aiProvider)
 
     private fun resolveConfig(provider: Provider = currentProvider()): Triple<String, String, String> {
-        val baseUrl = prefs.getAiEndpointFor(provider.id, provider.defaultEndpoint).trim().trimEnd('/')
-            .ifEmpty { provider.defaultEndpoint }
+        val baseUrl = normalizeBaseUrl(
+            prefs.getAiEndpointFor(provider.id, provider.defaultEndpoint),
+            provider.defaultEndpoint
+        )
         val model = prefs.getAiModelFor(provider.id, provider.defaultModel).trim()
             .ifEmpty { provider.defaultModel }
-        val apiKey = prefs.getAiApiKeyFor(provider.id).trim()
+        val apiKey = sanitizeApiKey(prefs.getAiApiKeyFor(provider.id))
         return Triple(baseUrl, model, apiKey)
     }
 
-    private fun discoverFirstModel(baseUrl: String, apiKey: String, fallback: String): String {
-        cachedAutoModel?.let { if (it.isNotEmpty()) return it }
-        try {
-            val reqBuilder = Request.Builder().url("$baseUrl/models").get()
-            if (apiKey.isNotEmpty()) reqBuilder.header("Authorization", "Bearer $apiKey")
-            client.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string().orEmpty()
-                    val data = JSONObject(body).optJSONArray("data")
-                    if (data != null && data.length() > 0) {
-                        val ids = mutableListOf<String>()
-                        for (i in 0 until data.length()) {
-                            val id = data.optJSONObject(i)?.optString("id")?.trim().orEmpty()
-                            if (id.isNotEmpty()) ids.add(id)
+    private fun isNonChatModel(id: String): Boolean {
+        val l = id.lowercase()
+        return l.contains("embedding") ||
+            l.contains("whisper") ||
+            l.contains("dall-e") ||
+            l.contains("imagen") ||
+            l.contains("moderation") ||
+            l.contains("rerank") ||
+            l.contains("-tts") ||
+            l.startsWith("tts-") ||
+            l.contains("transcribe")
+    }
+
+    private fun fetchModels(baseUrl: String, apiKey: String, provider: Provider): Triple<Int, List<String>, String> {
+        val reqBuilder = Request.Builder().url("$baseUrl/models").get()
+        if (apiKey.isNotEmpty()) reqBuilder.header("Authorization", "Bearer $apiKey")
+        return client.newCall(reqBuilder.build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return@use Triple(resp.code, emptyList(), extractErrorMessage(body))
+            }
+            val ids = mutableListOf<String>()
+            try {
+                val data = JSONObject(body).optJSONArray("data")
+                if (data != null) {
+                    for (i in 0 until data.length()) {
+                        var id = data.optJSONObject(i)?.optString("id")?.trim().orEmpty()
+                        if (provider == Provider.GEMINI && id.startsWith("models/")) {
+                            id = id.removePrefix("models/")
                         }
-                        val chosen = ids.firstOrNull {
-                            val l = it.lowercase()
-                            l.contains("flash") || l.contains("mini") || l.contains("haiku") || l.contains("fast")
-                        } ?: ids.firstOrNull()
-                        if (!chosen.isNullOrEmpty()) {
-                            cachedAutoModel = chosen
-                            return chosen
-                        }
+                        if (id.isNotEmpty()) ids.add(id)
                     }
                 }
+            } catch (_: Throwable) {}
+            Triple(resp.code, ids, "")
+        }
+    }
+
+    private fun pickBestModel(ids: List<String>, fallback: String): String {
+        val chatIds = ids.filterNot { isNonChatModel(it) }.ifEmpty { ids }
+        return chatIds.firstOrNull {
+            val l = it.lowercase()
+            l.contains("flash") || l.contains("mini") || l.contains("haiku") || l.contains("fast")
+        } ?: chatIds.firstOrNull() ?: fallback
+    }
+
+    private fun discoverFirstModel(baseUrl: String, apiKey: String, provider: Provider, fallback: String): String {
+        val cacheKey = "${provider.id}|$baseUrl"
+        cachedAutoModels[cacheKey]?.let { if (it.isNotEmpty()) return it }
+        try {
+            val (code, ids, _) = fetchModels(baseUrl, apiKey, provider)
+            if (code in 200..299 && ids.isNotEmpty()) {
+                val chosen = pickBestModel(ids, fallback)
+                cachedAutoModels[cacheKey] = chosen
+                return chosen
             }
         } catch (_: Throwable) {}
         return fallback
     }
 
+    private fun buildChatPayload(
+        model: String,
+        messages: JSONArray,
+        maxTokens: Int,
+        temperature: Double? = null
+    ): JSONObject {
+        val reasoning = isReasoningModel(model)
+        return JSONObject().apply {
+            put("model", model)
+            put("messages", messages)
+            if (reasoning) {
+                put("max_completion_tokens", maxTokens.coerceAtLeast(16))
+            } else {
+                put("max_tokens", maxTokens)
+                if (temperature != null) put("temperature", temperature)
+            }
+        }
+    }
+
+    private fun defaultFallbackModel(provider: Provider): String = when (provider) {
+        Provider.GEMINI -> "gemini-2.5-flash"
+        Provider.CLAUDE -> "claude-3-5-haiku-latest"
+        Provider.ANTIGRAVITY -> "auto"
+        else -> "gpt-4o-mini"
+    }
+
     suspend fun testConnection(providerOverride: Provider? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val provider = providerOverride ?: currentProvider()
-        val (baseUrl, model, apiKey) = resolveConfig(provider)
+        val (baseUrl, rawModel, apiKey) = resolveConfig(provider)
 
         if (provider.requiresKey && apiKey.isEmpty()) {
             return@withContext Pair(false, "API Key ${provider.displayName} masih kosong.")
@@ -165,9 +259,8 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
 
         try {
             if (provider.isAnthropicNative) {
-                // Lightweight Anthropic /v1/messages ping
                 val payload = JSONObject().apply {
-                    put("model", model)
+                    put("model", rawModel)
                     put("max_tokens", 8)
                     put("messages", JSONArray().put(JSONObject().apply {
                         put("role", "user")
@@ -183,7 +276,7 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     return@withContext if (resp.isSuccessful) {
-                        Pair(true, "Terhubung ke ${provider.displayName} ($model)")
+                        Pair(true, "Terhubung & terverifikasi ke ${provider.displayName} ($rawModel)")
                     } else {
                         val err = extractErrorMessage(resp.body?.string().orEmpty())
                         Pair(false, "HTTP ${resp.code}: ${err.ifBlank { "Cek API Key / model" }}")
@@ -191,22 +284,60 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
                 }
             }
 
-            // OpenAI-compatible (/models check, fallback to direct 1-token chat check for Gemini/strict endpoints)
-            val reqBuilder = Request.Builder().url("$baseUrl/models").get()
-            if (apiKey.isNotEmpty()) reqBuilder.header("Authorization", "Bearer $apiKey")
+            // Step 1: Resolve model (for 'auto') & count models via GET /models if available
+            var modelCount = 0
+            val cacheKey = "${provider.id}|$baseUrl"
+            cachedAutoModels.remove(cacheKey)
+            var activeModel = rawModel
+            if (activeModel.isEmpty() || activeModel.equals("auto", ignoreCase = true)) {
+                val (mCode, ids, mErr) = try {
+                    fetchModels(baseUrl, apiKey, provider)
+                } catch (_: Throwable) {
+                    Triple(0, emptyList(), "")
+                }
+                if (mCode == 401 || mCode == 403) {
+                    return@withContext Pair(false, "HTTP $mCode: ${mErr.ifBlank { "API Key ${provider.displayName} tidak valid atau ditolak." }}")
+                }
+                modelCount = ids.size
+                activeModel = if (ids.isNotEmpty()) {
+                    val chosen = pickBestModel(ids, defaultFallbackModel(provider))
+                    cachedAutoModels[cacheKey] = chosen
+                    chosen
+                } else {
+                    defaultFallbackModel(provider)
+                }
+            }
+
+            // Step 2: REAL auth & completion verification via POST /chat/completions
+            // (Gateways like 9Router/OpenRouter return 200 on GET /models even with invalid API keys!)
+            val pingMessages = JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("content", "OK")
+            })
+            val pingPayload = buildChatPayload(
+                model = activeModel,
+                messages = pingMessages,
+                maxTokens = 16,
+                temperature = null
+            )
+            val reqBuilder = Request.Builder()
+                .url("$baseUrl/chat/completions")
+                .post(pingPayload.toString().toRequestBody(jsonMediaType))
+                .header("Content-Type", "application/json")
+            if (apiKey.isNotEmpty()) {
+                reqBuilder.header("Authorization", "Bearer $apiKey")
+            }
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val body = resp.body?.string().orEmpty()
-                    val count = try { JSONObject(body).optJSONArray("data")?.length() ?: 0 } catch (_: Throwable) { 0 }
-                    cachedAutoModel = null
-                    val activeModel = if (model.equals("auto", true)) discoverFirstModel(baseUrl, apiKey, "gemini-2.5-flash") else model
-                    return@withContext Pair(true, "Terhubung ke ${provider.displayName} ($count model, aktif: $activeModel)")
-                }
-                if (resp.code == 401 || resp.code == 403) {
-                    return@withContext Pair(false, "HTTP ${resp.code}: API Key tidak valid atau ditolak.")
+                    val suffix = if (modelCount > 0) "$modelCount model, aktif: $activeModel" else "aktif: $activeModel"
+                    return@withContext Pair(true, "Terhubung & terverifikasi (${provider.displayName} • $suffix)")
                 }
                 val err = extractErrorMessage(resp.body?.string().orEmpty())
-                return@withContext Pair(false, "HTTP ${resp.code}: ${err.ifBlank { "Gagal menghubungi ${provider.displayName}" }}")
+                if (resp.code == 401 || resp.code == 403) {
+                    val keyNote = if (apiKey.isEmpty()) "API Key kosong, tetapi server mewajibkan API Key." else "API Key tidak valid atau bukan milik ${provider.displayName}."
+                    return@withContext Pair(false, "HTTP ${resp.code}: ${err.ifBlank { keyNote }}")
+                }
+                return@withContext Pair(false, "HTTP ${resp.code}: ${err.ifBlank { "Gagal memverifikasi model $activeModel di ${provider.displayName}." }}")
             }
         } catch (t: Throwable) {
             return@withContext Pair(false, "Gagal terhubung (${t.javaClass.simpleName}). Cek internet/endpoint.")
@@ -251,8 +382,9 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             )
         }
 
+        val cacheKey = "${provider.id}|$baseUrl"
         val model = if (rawModel.isEmpty() || rawModel.equals("auto", ignoreCase = true)) {
-            discoverFirstModel(baseUrl, apiKey, if (provider == Provider.GEMINI) "gemini-2.5-flash" else "gpt-4o-mini")
+            discoverFirstModel(baseUrl, apiKey, provider, defaultFallbackModel(provider))
         } else {
             rawModel
         }
@@ -304,12 +436,12 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
                     put("content", clean)
                 })
             }
-            val payload = JSONObject().apply {
-                put("model", model)
-                put("messages", messages)
-                put("temperature", 0.45)
-                put("max_tokens", 420)
-            }
+            val payload = buildChatPayload(
+                model = model,
+                messages = messages,
+                maxTokens = 420,
+                temperature = 0.45
+            )
 
             val reqBuilder = Request.Builder()
                 .url("$baseUrl/chat/completions")
@@ -322,11 +454,17 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    cachedAutoModel = null
+                    cachedAutoModels.remove(cacheKey)
                     val err = extractErrorMessage(body)
+                    val hint = when {
+                        resp.code == 401 || resp.code == 403 ->
+                            "${err.ifBlank { "API Key tidak valid" }} — cek ulang API Key ${provider.displayName} di Pengaturan (ikon ⚙)."
+                        else ->
+                            err.ifBlank { "Cek API Key / model ${provider.displayName}." }
+                    }
                     return@withContext AiResult(
                         false,
-                        "Gagal (${resp.code}): ${err.ifBlank { "Cek API Key / model ${provider.displayName}." }}"
+                        "Gagal (${resp.code}): $hint"
                     )
                 }
                 val root = JSONObject(body)

@@ -2217,13 +2217,16 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         fun saveCurrentFieldsToProvider(p: AiAssistantManager.Provider) {
-            prefs.setAiApiKeyFor(p.id, etApiKey.text.toString())
-            prefs.setAiModelFor(p.id, etModel.text.toString().ifBlank { p.defaultModel })
-            prefs.setAiEndpointFor(p.id, etEndpoint.text.toString().ifBlank { p.defaultEndpoint })
+            val cleanKey = AiAssistantManager.sanitizeApiKey(etApiKey.text.toString())
+            val cleanModel = etModel.text.toString().trim().ifBlank { p.defaultModel }
+            val cleanEndpoint = AiAssistantManager.normalizeBaseUrl(etEndpoint.text.toString(), p.defaultEndpoint)
+            prefs.setAiApiKeyFor(p.id, cleanKey)
+            prefs.setAiModelFor(p.id, cleanModel)
+            prefs.setAiEndpointFor(p.id, cleanEndpoint)
             prefs.aiProvider = p.id
-            prefs.aiApiKey = etApiKey.text.toString().trim()
-            prefs.aiModelName = etModel.text.toString().ifBlank { p.defaultModel }
-            prefs.aiEndpointUrl = etEndpoint.text.toString().ifBlank { p.defaultEndpoint }
+            prefs.aiApiKey = cleanKey
+            prefs.aiModelName = cleanModel
+            prefs.aiEndpointUrl = cleanEndpoint
         }
 
         fun bindProviderFields(p: AiAssistantManager.Provider) {
@@ -2250,8 +2253,14 @@ class SettingsActivity : AppCompatActivity() {
                 closeButtonText = "Batal"
             ) { idx ->
                 selectedProvider = providers[idx]
-                prefs.aiProvider = selectedProvider.id
+                // Bind new provider's own stored fields BEFORE updating prefs.aiProvider so legacy aiApiKey never leaks across providers
                 bindProviderFields(selectedProvider)
+                prefs.aiProvider = selectedProvider.id
+                prefs.aiApiKey = prefs.getAiApiKeyFor(selectedProvider.id)
+                prefs.aiModelName = prefs.getAiModelFor(selectedProvider.id, selectedProvider.defaultModel)
+                prefs.aiEndpointUrl = prefs.getAiEndpointFor(selectedProvider.id, selectedProvider.defaultEndpoint)
+                tvStatus.text = "Status: Belum dites"
+                tvStatus.setTextColor(Color.parseColor("#6C6C70"))
             }
         }
 

@@ -141,9 +141,17 @@ class KeyboardPreferences(context: Context) {
         set(value) = prefs.edit().putString("ai_api_key", value.trim()).apply()
 
     fun getAiApiKeyFor(providerId: String): String {
-        val specific = prefs.getString("ai_key_${providerId.lowercase()}", null)
-        if (!specific.isNullOrEmpty()) return specific
-        return if (providerId.equals(aiProvider, ignoreCase = true)) aiApiKey else ""
+        val keyName = "ai_key_${providerId.lowercase()}"
+        if (prefs.contains(keyName)) {
+            return prefs.getString(keyName, "") ?: ""
+        }
+        // Only fall back to legacy single key when no per-provider key has ever been saved for this provider
+        // AND the legacy key belongs to the currently stored provider (never leak across providers)
+        val hasAnySpecific = prefs.all.keys.any { it.startsWith("ai_key_") }
+        if (!hasAnySpecific && providerId.equals(aiProvider, ignoreCase = true)) {
+            return aiApiKey
+        }
+        return ""
     }
 
     fun setAiApiKeyFor(providerId: String, key: String) {
