@@ -2267,20 +2267,25 @@ class SettingsActivity : AppCompatActivity() {
             tvProviderValue.text = p.displayName
             etApiKey.hint = p.keyHint
             etApiKey.setText(prefs.getAiApiKeyFor(p.id))
-            selectedModel = prefs.getAiModelFor(p.id, p.defaultModel)
+            val storedModel = prefs.getAiModelFor(p.id, p.defaultModel)
+            selectedModel = if (p == AiAssistantManager.Provider.ANTIGRAVITY) {
+                AiAssistantManager.normalizeGoogleModel(storedModel)
+            } else {
+                storedModel
+            }
             tvModelValue.text = selectedModel
             etEndpoint.hint = p.defaultEndpoint
-            etEndpoint.setText(prefs.getAiEndpointFor(p.id, p.defaultEndpoint))
-            val showEndpoint = (p == AiAssistantManager.Provider.ANTIGRAVITY || p == AiAssistantManager.Provider.CUSTOM)
+            etEndpoint.setText(
+                if (p == AiAssistantManager.Provider.ANTIGRAVITY) p.defaultEndpoint
+                else prefs.getAiEndpointFor(p.id, p.defaultEndpoint)
+            )
+            // Only Custom OpenAI-Compatible needs a custom Endpoint URL field
+            val showEndpoint = (p == AiAssistantManager.Provider.CUSTOM)
             lblEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
             etEndpoint.visibility = if (showEndpoint) View.VISIBLE else View.GONE
             when (p) {
-                AiAssistantManager.Provider.ANTIGRAVITY -> {
-                    tvKeyHintNote.text = "Mendukung Google AQ.… / AIza… langsung (otomatis ke Vertex / AI Studio) atau key 9Router lokal."
-                    tvKeyHintNote.visibility = View.VISIBLE
-                }
-                AiAssistantManager.Provider.GEMINI -> {
-                    tvKeyHintNote.text = "Mendukung key Google AI Studio & Vertex AI (awalan AQ.… maupun AIza…)."
+                AiAssistantManager.Provider.ANTIGRAVITY, AiAssistantManager.Provider.GEMINI -> {
+                    tvKeyHintNote.text = "Langsung pakai API Key Google (awalan AQ.… atau AIza…) — tanpa gateway lokal."
                     tvKeyHintNote.visibility = View.VISIBLE
                 }
                 else -> tvKeyHintNote.visibility = View.GONE

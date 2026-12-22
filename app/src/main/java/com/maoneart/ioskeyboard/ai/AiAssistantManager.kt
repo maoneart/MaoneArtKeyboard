@@ -51,11 +51,11 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
         ),
         ANTIGRAVITY(
             id = "antigravity",
-            displayName = "Antigravity (Google AQ. / 9Router)",
-            defaultEndpoint = "http://127.0.0.1:20128/v1",
-            defaultModel = "auto",
-            keyHint = "AQ.xxx / key 9Router",
-            requiresKey = false
+            displayName = "Antigravity (Google AQ.)",
+            defaultEndpoint = "https://aiplatform.googleapis.com/v1/publishers/google/models",
+            defaultModel = "gemini-2.5-flash",
+            keyHint = "AQ.xxx / AIzaSy...",
+            requiresKey = true
         ),
         CUSTOM(
             id = "custom",
@@ -165,23 +165,17 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
                 "gpt-6.3-astra" to "gpt-6.3-astra  •  Flagship"
             )
             Provider.ANTIGRAVITY -> listOf(
-                "auto" to "auto  •  Pilih Otomatis",
-                "MaoneArt" to "MaoneArt  •  Combo 9Router",
-                "gemini-2.5-flash" to "gemini-2.5-flash  •  Google AQ. / Vertex",
-                "gemini-2.5-pro" to "gemini-2.5-pro  •  Google AQ. / Vertex",
-                "gemini-2.0-flash" to "gemini-2.0-flash  •  Google AQ. / Vertex",
-                "ag/gemini-3.6-flash-high" to "ag/gemini-3.6-flash-high",
-                "ag/gemini-3.6-flash-medium" to "ag/gemini-3.6-flash-medium",
-                "ag/gemini-3.6-flash-low" to "ag/gemini-3.6-flash-low",
-                "ag/gemini-3.5-flash-high" to "ag/gemini-3.5-flash-high",
-                "ag/gemini-3.5-flash-low" to "ag/gemini-3.5-flash-low",
-                "ag/gemini-3-flash" to "ag/gemini-3-flash",
-                "ag/gemini-3-flash-agent" to "ag/gemini-3-flash-agent",
-                "ag/gemini-pro-agent" to "ag/gemini-pro-agent",
-                "ag/gemini-3.1-pro-low" to "ag/gemini-3.1-pro-low",
-                "ag/claude-sonnet-4-6" to "ag/claude-sonnet-4-6",
-                "ag/claude-opus-4-6-thinking" to "ag/claude-opus-4-6-thinking",
-                "ag/gpt-oss-120b-medium" to "ag/gpt-oss-120b-medium"
+                "gemini-2.5-flash" to "gemini-2.5-flash  •  Cepat & Stabil",
+                "gemini-2.5-flash-lite" to "gemini-2.5-flash-lite  •  Super Hemat",
+                "gemini-2.5-pro" to "gemini-2.5-pro  •  Pro / Analisis",
+                "gemini-2.0-flash" to "gemini-2.0-flash",
+                "gemini-3-flash-preview" to "gemini-3-flash-preview",
+                "gemini-3.1-pro-preview" to "gemini-3.1-pro-preview",
+                "gemini-3.5-flash" to "gemini-3.5-flash",
+                "gemini-3.6-flash" to "gemini-3.6-flash",
+                "gemini-4-hydrogen" to "gemini-4-hydrogen  •  Cepat",
+                "gemini-4-argon" to "gemini-4-argon",
+                "gemini-4-carbon" to "gemini-4-carbon  •  Flagship"
             )
             Provider.CUSTOM -> listOf(
                 "openai/gpt-4o-mini" to "openai/gpt-4o-mini",
@@ -197,13 +191,6 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
 
         fun isGoogleApiKey(apiKey: String): Boolean =
             apiKey.startsWith("AQ.") || apiKey.startsWith("AIza")
-
-        fun isLocalGatewayUrl(url: String): Boolean {
-            val l = url.lowercase()
-            return l.isBlank() ||
-                l.contains("127.0.0.1:20128") ||
-                l.contains("localhost:20128")
-        }
 
         fun normalizeGoogleModel(rawModel: String): String {
             var m = rawModel.trim().removePrefix("models/").removePrefix("ag/")
@@ -351,18 +338,13 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
     }
 
     private fun defaultFallbackModel(provider: Provider): String = when (provider) {
-        Provider.GEMINI -> "gemini-2.5-flash"
+        Provider.GEMINI, Provider.ANTIGRAVITY -> "gemini-2.5-flash"
         Provider.CLAUDE -> "claude-3-5-haiku-latest"
-        Provider.ANTIGRAVITY -> "auto"
         else -> "gpt-4o-mini"
     }
 
     private fun shouldUseGoogleDirect(provider: Provider, baseUrl: String, apiKey: String): Boolean {
-        if (provider == Provider.GEMINI) return true
-        if (provider == Provider.ANTIGRAVITY && isGoogleApiKey(apiKey) && isLocalGatewayUrl(baseUrl)) {
-            return true
-        }
-        return false
+        return provider == Provider.GEMINI || provider == Provider.ANTIGRAVITY
     }
 
     private fun googleRoutesFor(apiKey: String, cacheKey: String): List<String> {
@@ -701,7 +683,7 @@ class AiAssistantManager(private val prefs: KeyboardPreferences) {
             }
 
             // Step 2: REAL auth & completion verification via POST /chat/completions
-            // (Gateways like 9Router/OpenRouter return 200 on GET /models even with invalid API keys!)
+            // (OpenAI-compatible providers like OpenRouter can return 200 on GET /models even with invalid API keys!)
             val pingMessages = JSONArray().put(JSONObject().apply {
                 put("role", "user")
                 put("content", "OK")
