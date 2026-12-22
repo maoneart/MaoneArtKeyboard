@@ -838,8 +838,13 @@ class IosInputMethodService : InputMethodService() {
             }
 
             // Auto-Close translate panel ONLY when opening a completely new input field (NOT restarting)
-            if (isTranslatePanelOpen && !restarting) {
-                closeTranslatePanel()
+            if (!restarting) {
+                aiPreserveContextOnce = false
+                aiSourceText = ""
+                aiTargetMode = "none"
+                if (isTranslatePanelOpen) {
+                    closeTranslatePanel()
+                }
             }
 
             // Android 10-15 Clipboard Focus Sync: fetch immediately + after window focus settles (120ms & 350ms)
@@ -890,6 +895,9 @@ class IosInputMethodService : InputMethodService() {
             // Always reset mode to QWERTY when keyboard is closed
             currentMode = Mode.QWERTY
             aiJob?.cancel()
+            aiPreserveContextOnce = false
+            aiSourceText = ""
+            aiTargetMode = "none"
             layoutEngine.resetTrackpadState()
             layoutEngine.resetAllPressedStates()
             if (isTranslatePanelOpen) {
@@ -1293,6 +1301,7 @@ class IosInputMethodService : InputMethodService() {
     private fun closeTranslatePanel() {
         isTranslatePanelOpen = false
         isAiPromptPanelMode = false
+        aiPreserveContextOnce = false
         translatePanelBuffer.clear()
         translateCursorPosition = 0
         layoutTranslateLangs?.visibility = View.VISIBLE
@@ -2094,6 +2103,13 @@ class IosInputMethodService : InputMethodService() {
                 Mode.AI_ASSISTANT -> {
                     captureAiInputContext()
                     val previewText = aiSourceText.take(280)
+                    val ctxLabel = when (aiTargetMode) {
+                        "selection" -> "Teks dipilih"
+                        "translate" -> "Panel terjemahan"
+                        "field" -> "Kotak ketik"
+                        "clipboard" -> "Clipboard terbaru"
+                        else -> ""
+                    }
                     val provLabel = when (aiAssistantManager.currentProvider()) {
                         com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.GEMINI -> "Gemini"
                         com.maoneart.ioskeyboard.ai.AiAssistantManager.Provider.CLAUDE -> "Claude"
@@ -2106,7 +2122,17 @@ class IosInputMethodService : InputMethodService() {
                         themeMode = prefs.themeMode,
                         providerLabel = provLabel,
                         initialContextPreview = previewText,
+                        contextSourceLabel = ctxLabel,
                         customPromptText = aiCustomPrompt,
+                        onRefreshContext = {
+                            audioHaptic.playClickSound(null)
+                            audioHaptic.triggerHapticFeedback()
+                            aiPreserveContextOnce = false
+                            aiSourceText = ""
+                            aiTargetMode = "none"
+                            clipboardManager.refreshAsync(fromListener = false, includeScreenshots = false)
+                            renderCurrentLayout()
+                        },
                         onEditCustomPrompt = {
                             openAiPromptComposer()
                         },
@@ -2219,13 +2245,20 @@ class IosInputMethodService : InputMethodService() {
             }
         }
 
-        // Fallback to latest clipboard text (e.g., copied WhatsApp message for "Balas Chat")
+        // Fallback to latest clipboard text INSTANTLY (synchronous read avoids stale async cache!)
         try {
-            clipboardManager.fetchCurrentClip()
-            val clip = clipboardManager.getItems().firstOrNull { !it.isImage && it.text.isNotBlank() }?.text?.trim().orEmpty()
-            if (clip.isNotEmpty()) {
-                aiSourceText = clip
+            val freshClip = clipboardManager.getLatestSystemTextClip()
+            if (freshClip.isNotEmpty()) {
+                aiSourceText = freshClip
                 aiTargetMode = "clipboard"
+                clipboardManager.refreshAsync(fromListener = false, includeScreenshots = false)
+            } else {
+                val cachedClip = clipboardManager.getItemsFast()
+                    .firstOrNull { !it.isImage && it.text.isNotBlank() }?.text?.trim().orEmpty()
+                if (cachedClip.isNotEmpty()) {
+                    aiSourceText = cachedClip
+                    aiTargetMode = "clipboard"
+                }
             }
         } catch (_: Throwable) {}
     }

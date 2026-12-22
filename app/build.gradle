@@ -11,8 +11,8 @@ android {
         applicationId "com.maoneart.ioskeyboard"
         minSdk 24
         targetSdk 34
-        versionCode 144
-        versionName "1.4.8"
+        versionCode 145
+        versionName "1.4.9"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

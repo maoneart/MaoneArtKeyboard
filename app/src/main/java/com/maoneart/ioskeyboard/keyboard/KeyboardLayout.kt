@@ -5325,7 +5325,9 @@ class KeyboardLayout(private val context: Context) {
         themeMode: String = "auto",
         providerLabel: String = "OpenAI",
         initialContextPreview: String,
+        contextSourceLabel: String = "",
         customPromptText: String = "",
+        onRefreshContext: () -> Unit = {},
         onEditCustomPrompt: () -> Unit = {},
         onRunCustomPrompt: (AiPanelController) -> Unit = {},
         onRunAction: (com.maoneart.ioskeyboard.ai.AiAssistantManager.Action, AiPanelController) -> Unit,
@@ -5441,6 +5443,20 @@ class KeyboardLayout(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { setMargins(0, 0, dp(5), 0) }
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(pillBg) }
             gravity = Gravity.CENTER
+            text = "↻"
+            setTextColor(textColor)
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            isClickable = true
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onRefreshContext()
+            }
+        })
+        header.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { setMargins(0, 0, dp(5), 0) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(pillBg) }
+            gravity = Gravity.CENTER
             text = "⚙"
             setTextColor(textColor)
             textSize = 12.5f
@@ -5482,9 +5498,10 @@ class KeyboardLayout(private val context: Context) {
         val tvPreview = TextView(context).apply {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
             text = if (initialContextPreview.isNotBlank()) {
-                "Konteks:\n$initialContextPreview"
+                val srcHeader = if (contextSourceLabel.isNotBlank()) "Konteks ($contextSourceLabel):" else "Konteks:"
+                "$srcHeader\n$initialContextPreview"
             } else {
-                "Ketuk kolom prompt di bawah untuk menulis perintah bebas, atau pilih aksi cepat."
+                "Belum ada konteks. Salin pesan WhatsApp yang ingin dibalas lalu ketuk ↻ di atas — atau tulis prompt bebas di bawah."
             }
             setTextColor(textColor)
             textSize = 13f

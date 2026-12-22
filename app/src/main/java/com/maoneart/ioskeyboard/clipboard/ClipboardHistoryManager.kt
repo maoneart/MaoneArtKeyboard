@@ -199,6 +199,27 @@ class ClipboardHistoryManager(private val context: Context) {
         }
     }
 
+    /**
+     * Fast synchronous read of the current system clipboard text ONLY (zero disk I/O / image decode).
+     * Used by AI Writing Assistant so newly copied WhatsApp messages appear instantly instead of stale async cache.
+     */
+    fun getLatestSystemTextClip(): String {
+        return try {
+            val cm = clipboard ?: return ""
+            if (!cm.hasPrimaryClip()) return ""
+            val clip = cm.primaryClip ?: return ""
+            if (clip.itemCount <= 0) return ""
+            val rawItem = clip.getItemAt(0) ?: return ""
+            val isImageOnly = (rawItem.text == null && rawItem.htmlText == null) &&
+                (rawItem.uri != null || (clip.description != null && clip.description.hasMimeType("image/*")))
+            if (isImageOnly) return ""
+            val txt = rawItem.coerceToText(context)?.toString()?.trim().orEmpty()
+            if (txt.isEmpty() || txt == ignoredClipText) "" else txt
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
     private fun fetchCurrentClipInternal(fromListener: Boolean): Boolean {
         return try {
             val cm = clipboard ?: return false
