@@ -175,6 +175,7 @@ class IosInputMethodService : InputMethodService() {
 
     // Translate Panel Views
     private var translatePanel: LinearLayout? = null
+    private var scrollTranslateLangs: HorizontalScrollView? = null
     private var layoutTranslateLangs: LinearLayout? = null
     private var tvTranslateLangPair: TextView? = null
     private var tvTranslateStatus: TextView? = null
@@ -320,6 +321,7 @@ class IosInputMethodService : InputMethodService() {
 
             // Setup Translate Panel
             translatePanel = view.findViewById(R.id.translatePanel)
+            scrollTranslateLangs = view.findViewById(R.id.scrollTranslateLangs)
             layoutTranslateLangs = view.findViewById(R.id.layoutTranslateLangs)
             tvTranslateLangPair = view.findViewById(R.id.tvTranslateLangPair)
             tvTranslateStatus = view.findViewById(R.id.tvTranslateStatus)
@@ -1293,6 +1295,7 @@ class IosInputMethodService : InputMethodService() {
         translatePanelBuffer.clear()
         translateCursorPosition = 0
         layoutTranslateLangs?.visibility = View.VISIBLE
+        scrollTranslateLangs?.visibility = View.VISIBLE
         btnTranslateSend?.text = "Kirim"
         scrollTranslateInput?.scrollTo(0, 0)
         if (currentMode != Mode.QWERTY) {
@@ -1462,9 +1465,17 @@ class IosInputMethodService : InputMethodService() {
                     setTextColor(if (isAvengers) Color.parseColor("#C9FFD9") else Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                 } else {
-                    val inactiveBg = if (isAvengers) R.drawable.key_bg_avengers else if (isOnePiece) R.drawable.key_bg_onepiece else if (isWoody) R.drawable.key_bg_woody else if (isDark) R.drawable.key_bg_special_dark else R.drawable.chip_bg_language_pill
-                    background = ContextCompat.getDrawable(this@IosInputMethodService, inactiveBg)
-                    val unselectedTextColor = if (isAvengers) Color.parseColor("#AEE8BF") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#98989D") else Color.parseColor("#48484A")
+                    background = when {
+                        isAvengers -> ContextCompat.getDrawable(this@IosInputMethodService, R.drawable.key_bg_avengers)
+                        isOnePiece -> ContextCompat.getDrawable(this@IosInputMethodService, R.drawable.key_bg_onepiece)
+                        isWoody -> ContextCompat.getDrawable(this@IosInputMethodService, R.drawable.key_bg_woody)
+                        else -> GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(12).toFloat()
+                            setColor(if (isDark) Color.parseColor("#2C2C2E") else Color.parseColor("#E9E9EE"))
+                        }
+                    }
+                    val unselectedTextColor = if (isAvengers) Color.parseColor("#AEE8BF") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#D1D1D6") else Color.parseColor("#3C3C43")
                     setTextColor(unselectedTextColor)
                     setTypeface(typeface, Typeface.NORMAL)
                 }
@@ -1590,42 +1601,49 @@ class IosInputMethodService : InputMethodService() {
                     )
                     btnTranslateSend?.setBackgroundResource(R.drawable.btn_apple_translate_send)
                     btnTranslateSend?.setTextColor(Color.WHITE)
-                    tvTranslateLangPair?.background = ContextCompat.getDrawable(
-                        this@IosInputMethodService,
-                        if (isDark) R.drawable.key_bg_special_dark else R.drawable.key_bg_special_light
-                    )
+                    tvTranslateLangPair?.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (isDark) Color.parseColor("#26007AFF") else Color.parseColor("#1A007AFF"))
+                    }
                     tvTranslateLangPair?.setTextColor(ContextCompat.getColor(this, R.color.ios_blue))
-                    btnCloseTranslate?.setTextColor(if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93"))
+                    btnCloseTranslate?.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (isDark) Color.parseColor("#3A3A3C") else Color.parseColor("#E5E5EA"))
+                    }
+                    btnCloseTranslate?.setTextColor(if (isDark) Color.parseColor("#E5E5EA") else Color.parseColor("#636366"))
                 }
                 tvTranslateInputBox?.background = null
                 tvTranslateInputBox?.setTextColor(translateBoxTextColor)
 
                 if (isAiPromptPanelMode) {
+                    scrollTranslateLangs?.visibility = View.GONE
                     layoutTranslateLangs?.visibility = View.GONE
-                    tvTranslateLangPair?.text = "✨ Prompt"
+                    tvTranslateLangPair?.text = "Prompt AI"
                     btnTranslateSend?.text = "Jalankan"
                     val statusColor = if (isAvengers) Color.parseColor("#8CCCA0") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
                     tvTranslateStatus?.setTextColor(statusColor)
                     tvTranslateStatus?.text = if (translatePanelBuffer.isEmpty()) {
-                        "✨ Ketik perintah AI lalu tap Jalankan"
+                        "Ketik perintah AI lalu tap Jalankan"
                     } else {
-                        "✨ Prompt siap dijalankan (${aiAssistantManager.currentProvider().displayName})"
+                        "Siap dijalankan (${aiAssistantManager.currentProvider().displayName})"
                     }
                     updateTranslateInputBoxVisual()
                 } else {
+                    scrollTranslateLangs?.visibility = View.VISIBLE
                     layoutTranslateLangs?.visibility = View.VISIBLE
                     btnTranslateSend?.text = "Kirim"
                     val src = prefs.translateSourceLang.uppercase()
                     val tgt = prefs.translateTargetLang.uppercase()
-                    tvTranslateLangPair?.text = "🌐 $src ⇄ $tgt"
+                    tvTranslateLangPair?.text = "$src ⇄ $tgt"
 
-                    val statusColor = if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
+                    val statusColor = if (isAvengers) Color.parseColor("#8CCCA0") else if (isOnePiece) Color.parseColor("#FFE082") else if (isWoody) Color.parseColor("#C4A587") else if (isDark) Color.parseColor("#AEAEB2") else Color.parseColor("#8E8E93")
                     tvTranslateStatus?.setTextColor(statusColor)
 
                     if (translatePanelBuffer.isEmpty()) {
-                        tvTranslateStatus?.text = "✦ Ketik kalimat lalu tap Kirim"
+                        tvTranslateStatus?.text = "Ketik kalimat lalu tap Kirim"
                     } else {
-                        tvTranslateStatus?.text = "✦ Kalimat siap ($src ➔ $tgt)"
+                        tvTranslateStatus?.text = "Siap diterjemahkan ($src → $tgt)"
                     }
                     updateTranslateInputBoxVisual()
                     renderQuickLanguageChips()

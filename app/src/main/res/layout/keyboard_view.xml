@@ -185,13 +185,13 @@
         android:layout_marginStart="6dp"
         android:layout_marginEnd="6dp"
         android:layout_marginBottom="4dp"
-        android:elevation="3dp"
+        android:elevation="2dp"
         android:visibility="gone">
 
-        <!-- Top Row: Language Direction Badge + Status + Close Button -->
+        <!-- Top Row: Language Direction Pill + Status + Circular Close Badge -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="28dp"
+            android:layout_height="26dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:layout_marginBottom="6dp">
@@ -199,14 +199,14 @@
             <TextView
                 android:id="@+id/tvTranslateLangPair"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_height="24dp"
                 android:gravity="center"
-                android:background="@drawable/key_bg_special_light"
+                android:background="@drawable/badge_bg_shortcut"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
-                android:text="🌐 ID ⇄ EN"
+                android:text="ID ⇄ EN"
                 android:textColor="@color/ios_blue"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 android:clickable="true"
                 android:focusable="false" />
@@ -218,7 +218,7 @@
                 android:layout_weight="1"
                 android:gravity="center_vertical|start"
                 android:layout_marginStart="8dp"
-                android:text="✦ Apple Live Translate"
+                android:text="Terjemahan Langsung"
                 android:textColor="#8E8E93"
                 android:textSize="11.5sp"
                 android:maxLines="1"
@@ -226,13 +226,13 @@
 
             <TextView
                 android:id="@+id/btnCloseTranslate"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:gravity="center"
                 android:background="@drawable/btn_icon_ripple"
                 android:text="✕"
                 android:textColor="#8E8E93"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold"
                 android:clickable="true"
                 android:focusable="false" />
@@ -244,6 +244,7 @@
             android:layout_width="match_parent"
             android:layout_height="28dp"
             android:scrollbars="none"
+            android:overScrollMode="never"
             android:layout_marginBottom="6dp">
 
             <LinearLayout
@@ -281,8 +282,8 @@
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
                     android:hint="Ketik kalimat di sini..."
-                    android:textColorHint="#AEAEB2"
-                    android:textColor="#FFFFFF"
+                    android:textColorHint="#8E8E93"
+                    android:textColor="#1C1C1E"
                     android:textSize="14sp"
                     android:maxLines="1"
                     android:scrollHorizontally="true"
