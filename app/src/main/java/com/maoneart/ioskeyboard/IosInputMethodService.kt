@@ -125,6 +125,19 @@ class IosInputMethodService : InputMethodService() {
         }
     }
 
+    // Broadcast receiver for Screenshot / Media runtime permission
+    private val screenshotPermissionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == com.maoneart.ioskeyboard.clipboard.ScreenshotPermissionActivity.ACTION_PERMISSION_GRANTED) {
+                clipboardManager.registerMediaObserverIfAllowed()
+                clipboardManager.refreshAsync(fromListener = false, includeScreenshots = true)
+                if (currentMode == Mode.CLIPBOARD) {
+                    renderCurrentLayout()
+                }
+            }
+        }
+    }
+
     // 0.2ms View-Cache for QWERTY Layout to eliminate view inflation overhead when toggling 123 ⇄ ABC
     private var cachedQwertyView: View? = null
     private var cachedQwertyKeySignature: String = ""
@@ -181,6 +194,14 @@ class IosInputMethodService : InputMethodService() {
                 onNewClipCopied = {
                     suggestionHandler.post { updateSuggestions(immediate = true) }
                 }
+                onClipboardUpdated = {
+                    suggestionHandler.post {
+                        if (currentMode == Mode.CLIPBOARD) {
+                            renderCurrentLayout()
+                        }
+                        updateSuggestions(immediate = true)
+                    }
+                }
             }
             stickerManager = com.maoneart.ioskeyboard.sticker.StickerManager(this)
             layoutEngine = KeyboardLayout(this)
@@ -234,6 +255,14 @@ class IosInputMethodService : InputMethodService() {
                     registerReceiver(dictationPermissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
                 } else {
                     registerReceiver(dictationPermissionReceiver, filter)
+                }
+            } catch (_: Throwable) {}
+            try {
+                val mediaFilter = IntentFilter(com.maoneart.ioskeyboard.clipboard.ScreenshotPermissionActivity.ACTION_PERMISSION_GRANTED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(screenshotPermissionReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    registerReceiver(screenshotPermissionReceiver, mediaFilter)
                 }
             } catch (_: Throwable) {}
         } catch (t: Throwable) {
@@ -813,17 +842,11 @@ class IosInputMethodService : InputMethodService() {
                 candidate2?.text = ""
                 candidate3?.text = ""
             } else {
-                clipboardManager.fetchCurrentClip()
-                clipboardManager.scanRecentScreenshots()
+                // Non-blocking async clipboard + screenshot sync (ZERO UI thread lag!)
+                clipboardManager.refreshAsync(fromListener = false, includeScreenshots = true)
                 suggestionHandler.postDelayed({
-                    clipboardManager.fetchCurrentClip()
-                    clipboardManager.scanRecentScreenshots()
-                    updateSuggestions(immediate = true)
-                }, 120L)
-                suggestionHandler.postDelayed({
-                    clipboardManager.fetchCurrentClip()
-                    clipboardManager.scanRecentScreenshots()
-                }, 350L)
+                    clipboardManager.refreshAsync(fromListener = false, includeScreenshots = false)
+                }, 180L)
             }
 
             adjustLayoutForOrientation(resources.configuration.orientation)
@@ -884,13 +907,11 @@ class IosInputMethodService : InputMethodService() {
             audioHaptic.refreshAudioState()
             // Ensure Android 10+ clipboard is captured the exact moment IME window is shown & focused
             if (!isTerminalOrRawInput()) {
-                clipboardManager.fetchCurrentClip()
-                clipboardManager.scanRecentScreenshots()
+                clipboardManager.registerMediaObserverIfAllowed()
+                clipboardManager.refreshAsync(fromListener = false, includeScreenshots = true)
                 suggestionHandler.postDelayed({
-                    clipboardManager.fetchCurrentClip()
-                    clipboardManager.scanRecentScreenshots()
-                    updateSuggestions(immediate = true)
-                }, 150L)
+                    clipboardManager.refreshAsync(fromListener = false, includeScreenshots = false)
+                }, 180L)
             }
         } catch (_: Throwable) {}
     }
@@ -1706,37 +1727,49 @@ class IosInputMethodService : InputMethodService() {
                     onBackAction = { switchMode(Mode.QWERTY) },
                     onStartEmojiSearchAction = { startEmojiSearch() }
                 )
-                Mode.CLIPBOARD -> layoutEngine.createClipboardView(
-                    isDark = isDark,
-                    themeMode = prefs.themeMode,
-                    items = clipboardManager.getItems(),
-                    currentViewMode = prefs.clipboardViewMode,
-                    onPasteAction = { text ->
-                        commitDirectText(text)
-                        switchMode(Mode.QWERTY)
-                    },
-                    onPasteImageAction = { item ->
-                        sendClipboardImage(item)
-                        switchMode(Mode.QWERTY)
-                    },
-                    onTogglePinAction = { id ->
-                        clipboardManager.togglePin(id)
-                        renderCurrentLayout()
-                    },
-                    onDeleteAction = { id ->
-                        clipboardManager.deleteItem(id)
-                        renderCurrentLayout()
-                    },
-                    onClearUnpinnedAction = {
-                        clipboardManager.clearAllUnpinned()
-                        renderCurrentLayout()
-                    },
-                    onToggleViewMode = { mode ->
-                        prefs.clipboardViewMode = mode
-                        renderCurrentLayout()
-                    },
-                    onCloseAction = { switchMode(Mode.QWERTY) }
-                )
+                Mode.CLIPBOARD -> {
+                    clipboardManager.refreshAsync(fromListener = false, includeScreenshots = true)
+                    layoutEngine.createClipboardView(
+                        isDark = isDark,
+                        themeMode = prefs.themeMode,
+                        items = clipboardManager.getItemsFast(),
+                        currentViewMode = prefs.clipboardViewMode,
+                        hasMediaPermission = clipboardManager.hasMediaPermission(),
+                        onRequestMediaPermission = {
+                            try {
+                                val intent = Intent(this, com.maoneart.ioskeyboard.clipboard.ScreenshotPermissionActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(intent)
+                            } catch (_: Throwable) {}
+                        },
+                        onPasteAction = { text ->
+                            commitDirectText(text)
+                            switchMode(Mode.QWERTY)
+                        },
+                        onPasteImageAction = { item ->
+                            sendClipboardImage(item)
+                            switchMode(Mode.QWERTY)
+                        },
+                        onTogglePinAction = { id ->
+                            clipboardManager.togglePin(id)
+                            renderCurrentLayout()
+                        },
+                        onDeleteAction = { id ->
+                            clipboardManager.deleteItem(id)
+                            renderCurrentLayout()
+                        },
+                        onClearUnpinnedAction = {
+                            clipboardManager.clearAllUnpinned()
+                            renderCurrentLayout()
+                        },
+                        onToggleViewMode = { mode ->
+                            prefs.clipboardViewMode = mode
+                            renderCurrentLayout()
+                        },
+                        onCloseAction = { switchMode(Mode.QWERTY) }
+                    )
+                }
                 Mode.APP_SHORTCUTS -> {
                     val shortcuts = prefs.getAppShortcuts()
                     val pm = packageManager
@@ -4288,6 +4321,9 @@ class IosInputMethodService : InputMethodService() {
         try {
             try {
                 unregisterReceiver(dictationPermissionReceiver)
+            } catch (_: Throwable) {}
+            try {
+                unregisterReceiver(screenshotPermissionReceiver)
             } catch (_: Throwable) {}
             suggestionHandler.removeCallbacksAndMessages(null)
             clipboardManager.destroy()

@@ -101,7 +101,8 @@ class StickerManager(private val context: Context) {
     }
 
     /**
-     * Sends an image or screenshot directly to host chat app via Android CommitContent API
+     * Sends an image or screenshot directly to host chat app (WhatsApp, Telegram, Gmail, etc.)
+     * via Android CommitContent API, ensuring the file always lives inside FileProvider root.
      */
     fun sendImage(
         inputConnection: InputConnection?,
@@ -115,16 +116,36 @@ class StickerManager(private val context: Context) {
 
         return try {
             val authority = "${context.packageName}.fileprovider"
-            val contentUri: Uri = FileProvider.getUriForFile(context, authority, imageFile)
 
-            val mimeType = customMime ?: when (imageFile.extension.lowercase()) {
+            // Guarantee the shared file sits inside app-private filesDir/clipboard or filesDir/stickers
+            val shareFile: File = try {
+                val testUri = FileProvider.getUriForFile(context, authority, imageFile)
+                if (testUri != null && imageFile.absolutePath.startsWith(context.filesDir.absolutePath)) {
+                    imageFile
+                } else {
+                    copyIntoShareCache(imageFile)
+                }
+            } catch (_: Throwable) {
+                copyIntoShareCache(imageFile)
+            }
+
+            val contentUri: Uri = FileProvider.getUriForFile(context, authority, shareFile)
+
+            val rawMime = customMime ?: when (shareFile.extension.lowercase()) {
                 "jpg", "jpeg" -> "image/jpeg"
                 "png" -> "image/png"
                 "webp" -> "image/webp"
                 else -> "image/png"
             }
-            val description = ClipDescription("Image Content", arrayOf(mimeType, "image/jpeg", "image/png", "image/webp"))
 
+            val accepted = EditorInfoCompat.getContentMimeTypes(editorInfo)
+            val mimeType = if (accepted.isNotEmpty() && accepted.none { it.equals(rawMime, true) || it.equals("image/*", true) }) {
+                accepted.firstOrNull { it.startsWith("image/", true) } ?: rawMime
+            } else {
+                rawMime
+            }
+
+            val description = ClipDescription("Screenshot", arrayOf(mimeType))
             val inputContentInfo = InputContentInfoCompat(contentUri, description, null)
 
             var flags = 0
@@ -132,10 +153,29 @@ class StickerManager(private val context: Context) {
                 flags = InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
             }
 
-            InputConnectionCompat.commitContent(inputConnection, editorInfo, inputContentInfo, flags, null)
+            // Extra grant for WhatsApp / Samsung One UI target packages
+            editorInfo.packageName?.takeIf { it.isNotBlank() }?.let { pkg ->
+                try {
+                    context.grantUriPermission(pkg, contentUri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Throwable) {}
+            }
+
+            val committed = InputConnectionCompat.commitContent(inputConnection, editorInfo, inputContentInfo, flags, null)
+            committed
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun copyIntoShareCache(src: File): File {
+        val clipDir = File(context.filesDir, "clipboard")
+        if (!clipDir.exists()) clipDir.mkdirs()
+        val ext = src.extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "png"
+        val dest = File(clipDir, "share_${System.currentTimeMillis()}.$ext")
+        src.inputStream().use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        }
+        return dest
     }
 
     /**

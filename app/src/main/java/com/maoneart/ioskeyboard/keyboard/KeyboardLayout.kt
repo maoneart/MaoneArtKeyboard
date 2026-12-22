@@ -2668,12 +2668,45 @@ class KeyboardLayout(private val context: Context) {
         }
     }
 
-    // --- 4. CLIPBOARD HISTORY VIEW (Card & List Mode + Pin/Delete Glassmorphic Action Modal) ---
+    // In-memory LRU thumbnail cache & async decoder for 120 FPS lag-free Clipboard
+    private val clipThumbExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val clipMainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val clipThumbCache = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    private fun loadClipboardThumbAsync(imageView: ImageView, path: String, reqW: Int, reqH: Int) {
+        val cacheKey = "$path|${reqW}x$reqH"
+        imageView.tag = cacheKey
+        val cached = clipThumbCache.get(cacheKey)
+        if (cached != null && !cached.isRecycled) {
+            imageView.setImageBitmap(cached)
+            return
+        }
+        imageView.setImageDrawable(null)
+        try {
+            clipThumbExecutor.execute {
+                val bm = decodeSampledBitmap(path, reqW, reqH)
+                if (bm != null) {
+                    clipThumbCache.put(cacheKey, bm)
+                    clipMainHandler.post {
+                        if (imageView.tag == cacheKey && !bm.isRecycled) {
+                            imageView.setImageBitmap(bm)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+    }
+
+    // --- 4. CLIPBOARD HISTORY VIEW (120 FPS RecyclerView Card & List Mode + Pin/Delete Glassmorphic Action Modal) ---
     fun createClipboardView(
         isDark: Boolean,
         themeMode: String = "auto",
         items: List<com.maoneart.ioskeyboard.clipboard.ClipboardItem>,
         currentViewMode: String = "card",
+        hasMediaPermission: Boolean = true,
+        onRequestMediaPermission: (() -> Unit)? = null,
         onPasteAction: (String) -> Unit,
         onPasteImageAction: ((com.maoneart.ioskeyboard.clipboard.ClipboardItem) -> Unit)? = null,
         onTogglePinAction: (String) -> Unit,
@@ -3002,190 +3035,216 @@ class KeyboardLayout(private val context: Context) {
             root.addView(overlay)
         }
 
-        // Scroll Content
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1.0f
-            )
-            isFillViewport = true
-        }
+            if (!hasMediaPermission && onRequestMediaPermission != null) {
+                val btnPerm = TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                        setMargins(0, 0, 0, dp(4))
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(9).toFloat()
+                        setColor(if (isAvengers) Color.parseColor("#CC183D2B") else if (isDark) Color.parseColor("#2C2C2E") else Color.parseColor("#E8F2FF"))
+                        setStroke(dp(1), Color.parseColor(if (isAvengers) "#2ECC71" else "#007AFF"))
+                    }
+                    text = "📸 Izinkan akses foto agar screenshot otomatis masuk ke papan klip"
+                    setTextColor(if (isAvengers) Color.parseColor("#BFF5CE") else Color.parseColor("#007AFF"))
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    setupInstantTouch(this) { onRequestMediaPermission() }
+                }
+                mainLayout.addView(btnPerm)
+            }
 
-        val contentLayout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
+        // 120 FPS Hardware-Recycled Content (Zero lag even with 50+ items & screenshots!)
         if (items.isEmpty()) {
             val empty = TextView(context).apply {
-                text = "Belum ada teks yang disalin."
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1.0f
+                )
+                text = "Belum ada teks atau screenshot tersimpan."
                 setTextColor(subtextColor)
                 textSize = 13f
                 setPadding(dp(16), dp(32), dp(16), dp(32))
                 gravity = Gravity.CENTER
             }
-            contentLayout.addView(empty)
+            mainLayout.addView(empty)
         } else {
-            if (currentViewMode == "card") {
-                // 2-Column Grid of Modern Cards
-                val chunks = items.chunked(2)
-                for (chunk in chunks) {
-                    val row = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            dp(76)
-                        ).apply { setMargins(0, dp(3), 0, dp(3)) }
-                    }
+            val isCardMode = (currentViewMode == "card")
+            val recycler = androidx.recyclerview.widget.RecyclerView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1.0f
+                )
+                layoutManager = if (isCardMode) {
+                    androidx.recyclerview.widget.GridLayoutManager(context, 2)
+                } else {
+                    androidx.recyclerview.widget.LinearLayoutManager(context)
+                }
+                setHasFixedSize(true)
+                setItemViewCacheSize(16)
+                isVerticalScrollBarEnabled = true
+                overScrollMode = View.OVER_SCROLL_NEVER
+            }
 
-                    for (item in chunk) {
+            val thumbCardW = dp(160)
+            val thumbCardH = dp(76)
+            val thumbListSize = dp(44)
+            val cardBgDrawable = ContextCompat.getDrawable(context, cardBg)
+
+            recycler.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+                override fun getItemCount(): Int = items.size
+
+                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): androidx.recyclerview.widget.RecyclerView.ViewHolder {
+                    if (isCardMode) {
                         val card = FrameLayout(context).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply {
-                                setMargins(dp(3), 0, dp(3), 0)
-                            }
-                            background = ContextCompat.getDrawable(context, cardBg)
-                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(76)
+                            ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                            background = cardBgDrawable?.constantState?.newDrawable()?.mutate() ?: ContextCompat.getDrawable(context, cardBg)
+                            setPadding(dp(8), dp(7), dp(8), dp(7))
                             isClickable = true
                             isFocusable = false
-
-                            setOnClickListener {
-                                if (item.isImage && onPasteImageAction != null) {
-                                    onPasteImageAction(item)
-                                } else {
-                                    onPasteAction(item.text)
-                                }
-                            }
-                            setOnLongClickListener {
-                                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                                showActionModal(item)
-                                true
-                            }
                         }
-
-                        if (item.isImage && item.imagePath != null) {
-                            val ivThumb = ImageView(context).apply {
-                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                try {
-                                    val bm = decodeSampledBitmap(item.imagePath, dp(140), dp(76))
-                                    if (bm != null) setImageBitmap(bm)
-                                } catch (_: Throwable) {}
-                            }
-                            card.addView(ivThumb)
-
-                            val badgeLabel = TextView(context).apply {
-                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                                text = "📸 Screenshot"
-                                textSize = 10f
-                                setTextColor(Color.WHITE)
-                                setBackgroundColor(Color.parseColor("#99000000"))
-                                setPadding(dp(6), dp(2), dp(6), dp(2))
-                            }
-                            card.addView(badgeLabel)
-                        } else {
-                            val tvText = TextView(context).apply {
-                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                                text = item.text
-                                maxLines = 3
-                                textSize = 12.5f
-                                setTextColor(textColor)
-                            }
-                            card.addView(tvText)
+                        val ivThumb = ImageView(context).apply {
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            visibility = View.GONE
                         }
-
-                        if (item.isPinned) {
-                            val pinBadge = TextView(context).apply {
-                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
-                                text = "📌"
-                                textSize = 11f
-                            }
-                            card.addView(pinBadge)
+                        val badgeLabel = TextView(context).apply {
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                            text = "📸 Screenshot"
+                            textSize = 10f
+                            setTextColor(Color.WHITE)
+                            setBackgroundColor(Color.parseColor("#A6000000"))
+                            setPadding(dp(6), dp(2), dp(6), dp(2))
+                            visibility = View.GONE
                         }
-                        row.addView(card)
-                    }
-
-                    // Balance empty cell if odd number of items in row
-                    if (chunk.size == 1) {
-                        val dummy = View(context).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f).apply {
-                                setMargins(dp(3), 0, dp(3), 0)
-                            }
+                        val tvText = TextView(context).apply {
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                            maxLines = 3
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            textSize = 12.5f
+                            setTextColor(textColor)
                         }
-                        row.addView(dummy)
-                    }
-                    contentLayout.addView(row)
-                }
-            } else {
-                // List Mode (1-Column full width)
-                for (item in items) {
-                    val listCard = FrameLayout(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { setMargins(0, dp(3), 0, dp(3)) }
-                        background = ContextCompat.getDrawable(context, cardBg)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
-                        isClickable = true
-                        isFocusable = false
-
-                        setOnClickListener {
-                            if (item.isImage && onPasteImageAction != null) {
-                                onPasteImageAction(item)
-                            } else {
-                                onPasteAction(item.text)
-                            }
+                        val pinBadge = TextView(context).apply {
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                            text = "📌"
+                            textSize = 11f
+                            visibility = View.GONE
                         }
-                        setOnLongClickListener {
-                            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                            showActionModal(item)
-                            true
+                        card.addView(ivThumb)
+                        card.addView(badgeLabel)
+                        card.addView(tvText)
+                        card.addView(pinBadge)
+                        return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(card) {}
+                    } else {
+                        val listCard = FrameLayout(context).apply {
+                            layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { setMargins(0, dp(3), 0, dp(3)) }
+                            background = cardBgDrawable?.constantState?.newDrawable()?.mutate() ?: ContextCompat.getDrawable(context, cardBg)
+                            setPadding(dp(12), dp(10), dp(12), dp(10))
+                            isClickable = true
+                            isFocusable = false
                         }
-                    }
-
-                    val rowLayout = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-                    }
-
-                    if (item.isPinned) {
+                        val rowLayout = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+                        }
                         val pinTv = TextView(context).apply {
                             text = "📌 "
                             textSize = 13f
+                            visibility = View.GONE
                         }
-                        rowLayout.addView(pinTv)
-                    }
-
-                    if (item.isImage && item.imagePath != null) {
                         val ivThumb = ImageView(context).apply {
-                            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                            layoutParams = LinearLayout.LayoutParams(thumbListSize, thumbListSize).apply {
                                 setMargins(0, 0, dp(10), 0)
                             }
                             scaleType = ImageView.ScaleType.CENTER_CROP
-                            try {
-                                val bm = decodeSampledBitmap(item.imagePath, dp(44), dp(44))
-                                if (bm != null) setImageBitmap(bm)
-                            } catch (_: Throwable) {}
+                            visibility = View.GONE
                         }
+                        val snippetView = TextView(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            textSize = 13.5f
+                            setTextColor(textColor)
+                        }
+                        rowLayout.addView(pinTv)
                         rowLayout.addView(ivThumb)
+                        rowLayout.addView(snippetView)
+                        listCard.addView(rowLayout)
+                        return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(listCard) {}
+                    }
+                }
+
+                override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {
+                    val item = items[position]
+                    val container = holder.itemView as FrameLayout
+
+                    container.setOnClickListener {
+                        if (item.isImage && onPasteImageAction != null) {
+                            onPasteImageAction(item)
+                        } else {
+                            onPasteAction(item.text)
+                        }
+                    }
+                    container.setOnLongClickListener {
+                        container.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        showActionModal(item)
+                        true
                     }
 
-                    val snippetView = TextView(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
-                        text = if (item.isImage) "📸 Screenshot (${item.text})" else item.text
-                        maxLines = 2
-                        textSize = 13.5f
-                        setTextColor(textColor)
+                    if (isCardMode) {
+                        val ivThumb = container.getChildAt(0) as ImageView
+                        val badgeLabel = container.getChildAt(1) as TextView
+                        val tvText = container.getChildAt(2) as TextView
+                        val pinBadge = container.getChildAt(3) as TextView
+
+                        if (item.isImage && item.imagePath != null) {
+                            ivThumb.visibility = View.VISIBLE
+                            badgeLabel.visibility = View.VISIBLE
+                            badgeLabel.text = item.text.ifBlank { "📸 Screenshot" }
+                            tvText.visibility = View.GONE
+                            loadClipboardThumbAsync(ivThumb, item.imagePath, thumbCardW, thumbCardH)
+                        } else {
+                            ivThumb.visibility = View.GONE
+                            ivThumb.tag = null
+                            badgeLabel.visibility = View.GONE
+                            tvText.visibility = View.VISIBLE
+                            tvText.text = item.text
+                        }
+                        pinBadge.visibility = if (item.isPinned) View.VISIBLE else View.GONE
+                    } else {
+                        val rowLayout = container.getChildAt(0) as LinearLayout
+                        val pinTv = rowLayout.getChildAt(0) as TextView
+                        val ivThumb = rowLayout.getChildAt(1) as ImageView
+                        val snippetView = rowLayout.getChildAt(2) as TextView
+
+                        pinTv.visibility = if (item.isPinned) View.VISIBLE else View.GONE
+                        if (item.isImage && item.imagePath != null) {
+                            ivThumb.visibility = View.VISIBLE
+                            loadClipboardThumbAsync(ivThumb, item.imagePath, thumbListSize, thumbListSize)
+                            snippetView.text = "${item.text} (Ketuk untuk kirim)"
+                        } else {
+                            ivThumb.visibility = View.GONE
+                            ivThumb.tag = null
+                            snippetView.text = item.text
+                        }
                     }
-                    rowLayout.addView(snippetView)
-                    listCard.addView(rowLayout)
-                    contentLayout.addView(listCard)
                 }
             }
+            mainLayout.addView(recycler)
         }
 
-        scroll.addView(contentLayout)
-        mainLayout.addView(scroll)
         root.addView(mainLayout)
         return root
     }
